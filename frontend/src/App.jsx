@@ -1,13 +1,14 @@
 import Auth from "./components/Auth";
+import AdminDashboard from "./components/AdminDashboard";
 import { useEffect, useState } from "react";
 import {
   Siren, MapPin, Hospital, Navigation, Clock3,
-  ShieldCheck, PhoneCall, Bell, Activity,
+  ShieldCheck, ShieldAlert, PhoneCall, Bell, Activity,
   LayoutDashboard, FileText, Truck, UserRound,
   BrainCircuit, Settings, Search, Menu, X,
   ArrowUpRight, Upload, HeartPulse, AlertTriangle,
   CheckCircle2, ChevronRight, LocateFixed, Plus,
-  ClipboardList
+  ClipboardList, LogOut
 } from "lucide-react";
 
 import "./App.css";
@@ -38,6 +39,7 @@ const hospitalData = [
 
 const menuItems = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "admin", label: "Admin Control & Heatmap", icon: ShieldAlert },
   { id: "report", label: "Report Emergency", icon: FileText },
   { id: "hospitals", label: "Find Hospitals", icon: Hospital },
   { id: "tracking", label: "Ambulance Tracking", icon: Truck },
@@ -48,7 +50,14 @@ const menuItems = [
 function App() {
   const [activePage, setActivePage] = useState("dashboard");
   const [showAuth, setShowAuth] = useState(false);
-const [currentUser, setCurrentUser] = useState(null);
+  const [currentUser, setCurrentUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem("smartrescue_user");
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
   const [serverStatus, setServerStatus] = useState("Checking...");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notification, setNotification] = useState("");
@@ -76,7 +85,37 @@ const [currentUser, setCurrentUser] = useState(null);
         setServerStatus(data.status || "Connected");
       })
       .catch(() => setServerStatus("Offline"));
+
+    const token = localStorage.getItem("smartrescue_token");
+    if (token) {
+      fetch("http://localhost:5000/api/auth/me", {
+        headers: { Authorization: `Bearer ${token}` }
+      })
+        .then((res) => {
+          if (res.status === 401) {
+            localStorage.removeItem("smartrescue_token");
+            localStorage.removeItem("smartrescue_user");
+            setCurrentUser(null);
+            return null;
+          }
+          return res.ok ? res.json() : null;
+        })
+        .then((data) => {
+          if (data?.success && data.user) {
+            setCurrentUser(data.user);
+            localStorage.setItem("smartrescue_user", JSON.stringify(data.user));
+          }
+        })
+        .catch(() => {});
+    }
   }, []);
+
+  const handleLogout = () => {
+    localStorage.removeItem("smartrescue_token");
+    localStorage.removeItem("smartrescue_user");
+    setCurrentUser(null);
+    setNotification("Signed out of your session.");
+  };
 
   const navigate = (page) => {
     setActivePage(page);
@@ -201,6 +240,7 @@ const [currentUser, setCurrentUser] = useState(null);
             <div><h3>Quick Services</h3><p>Explore platform features</p></div>
             <ArrowUpRight size={22} />
           </div>
+          <QuickLink icon={ShieldAlert} title="Admin Control & Heatmap" onClick={() => navigate("admin")} />
           <QuickLink icon={Hospital} title="Find hospitals" onClick={() => navigate("hospitals")} />
           <QuickLink icon={Truck} title="Track ambulance" onClick={() => navigate("tracking")} />
           <QuickLink icon={UserRound} title="Medical profile" onClick={() => navigate("profile")} />
@@ -355,6 +395,7 @@ const [currentUser, setCurrentUser] = useState(null);
 
   const renderPage = () => {
     switch (activePage) {
+      case "admin": return <AdminDashboard />;
       case "report": return renderReport();
       case "hospitals": return renderHospitals();
       case "tracking": return renderTracking();
@@ -419,13 +460,28 @@ const [currentUser, setCurrentUser] = useState(null);
           <div className="topbar-right">
             <span className="system-indicator"><span className={`backend-dot ${serverStatus === "Offline" ? "offline-dot" : ""}`}></span>{serverStatus}</span>
             <button className="notification-button" onClick={() => setNotification("You are viewing the prototype notification area.")}><Bell size={19} /></button>
-        <button
-  className="user-avatar"
-  onClick={() => setShowAuth(true)}
-  title="Login or register"
->
-  {currentUser ? currentUser.name.charAt(0).toUpperCase() : "U"}
-</button>
+            {currentUser ? (
+              <>
+                <span className="date-chip" title={`Signed in as ${currentUser.email || currentUser.name}`}>
+                  {currentUser.name} ({currentUser.role || "witness"})
+                </span>
+                <button
+                  className="notification-button"
+                  onClick={handleLogout}
+                  title="Sign out"
+                >
+                  <LogOut size={18} />
+                </button>
+              </>
+            ) : (
+              <button
+                className="user-avatar"
+                onClick={() => setShowAuth(true)}
+                title="Login or register"
+              >
+                U
+              </button>
+            )}
           </div>
         </header>
 

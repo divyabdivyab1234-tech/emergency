@@ -8,7 +8,7 @@ import {
 function Auth({ onLogin, onBack }) {
   const [isLogin, setIsLogin] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState("User");
+  const [role, setRole] = useState("witness");
   const [form, setForm] = useState({
     name: "",
     email: "",
@@ -22,7 +22,7 @@ function Auth({ onLogin, onBack }) {
     setError("");
   };
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
 
     if (!form.email.trim() || !form.password.trim()) {
@@ -45,12 +45,47 @@ function Auth({ onLogin, onBack }) {
       return;
     }
 
-    // Demo only: no real account is created or authenticated.
-    onLogin({
-      name: form.name || form.email.split("@")[0],
-      email: form.email,
-      role
-    });
+    // Connect to Member 3 JWT Auth API
+    try {
+      const endpoint = isLogin
+        ? "http://localhost:5000/api/auth/login"
+        : "http://localhost:5000/api/auth/register";
+
+      const payload = isLogin
+        ? { email: form.email, password: form.password }
+        : {
+            name: form.name,
+            email: form.email,
+            password: form.password,
+            role: role.toLowerCase()
+          };
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await res.json();
+
+      if (res.ok && data.success) {
+        if (data.token) {
+          localStorage.setItem("smartrescue_token", data.token);
+          localStorage.setItem("smartrescue_user", JSON.stringify(data.user));
+        }
+        onLogin(data.user || { name: form.name || form.email.split("@")[0], email: form.email, role });
+      } else {
+        setError(data.message || "Authentication failed.");
+      }
+    } catch (err) {
+      // Graceful offline fallback
+      console.warn("Backend not reached, logging in with offline credentials:", err.message);
+      onLogin({
+        name: form.name || form.email.split("@")[0],
+        email: form.email,
+        role
+      });
+    }
   };
 
   return (
@@ -192,8 +227,10 @@ function Auth({ onLogin, onBack }) {
                 value={role}
                 onChange={(e) => setRole(e.target.value)}
               >
-                <option value="User">User</option>
-                <option value="Admin">Admin (Demo)</option>
+                <option value="witness">Citizen / Witness</option>
+                <option value="hospital">Hospital Staff</option>
+                <option value="ambulance">Ambulance Driver</option>
+                <option value="admin">Admin (Demo)</option>
               </select>
             </label>
 
@@ -206,7 +243,7 @@ function Auth({ onLogin, onBack }) {
           </form>
 
           <p className="auth-legal">
-            Demo authentication only. No credentials are stored or verified.
+            Connects to JWT auth API when server is online, with offline demo fallback.
           </p>
         </div>
       </div>
