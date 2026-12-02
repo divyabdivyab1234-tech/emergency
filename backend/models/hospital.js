@@ -4,151 +4,45 @@ const hospitalSchema = new mongoose.Schema(
   {
     name: {
       type: String,
-      required: true,
+      required: [true, "Hospital name is required"],
       trim: true
     },
-
-    address: {
+    email: {
       type: String,
-      required: true
+      lowercase: true,
+      trim: true
     },
-
-    city: {
-      type: String,
-      default: "Bengaluru"
-    },
-
     phone: {
       type: String,
-      required: true
+      required: [true, "Emergency contact phone is required"]
     },
-
     location: {
-      latitude: {
-        type: Number,
-        required: true,
-        min: -90,
-        max: 90
-      },
-      longitude: {
-        type: Number,
-        required: true,
-        min: -180,
-        max: 180
-      }
+      address: { type: String, default: "" },
+      city: { type: String, default: "Bengaluru" },
+      lat: { type: Number, required: true },
+      lng: { type: Number, required: true }
     },
-
-    geoLocation: {
-      type: {
-        type: String,
-        enum: ["Point"],
-        default: "Point"
-      },
-      coordinates: {
-        type: [Number],
-        validate: {
-          validator: (coordinates) =>
-            coordinates.length === 2 &&
-            coordinates[0] >= -180 &&
-            coordinates[0] <= 180 &&
-            coordinates[1] >= -90 &&
-            coordinates[1] <= 90,
-          message: "Coordinates must be [longitude, latitude]"
-        }
-      }
+    icuBeds: {
+      total: { type: Number, default: 20 },
+      available: { type: Number, default: 12 }
     },
-
-    emergencyDepartment: {
-      type: Boolean,
-      default: true
+    generalBeds: {
+      total: { type: Number, default: 60 },
+      available: { type: Number, default: 45 }
     },
-
     traumaCenter: {
       type: Boolean,
-      default: false
-    },
-
-    ambulanceAvailable: {
-      type: Boolean,
-      default: false
-    },
-
-    bloodBank: {
-      type: Boolean,
-      default: false
-    },
-
-    oxygenAvailable: {
-      type: Boolean,
-      default: false
-    },
-
-    isAvailable: {
-      type: Boolean,
       default: true
     },
-
-    facilities: {
-      emergency: {
-        type: Boolean,
-        default: true
-      },
-      icu: {
-        type: Boolean,
-        default: false
-      },
-      traumaCare: {
-        type: Boolean,
-        default: false
-      },
-      bloodBank: {
-        type: Boolean,
-        default: false
-      },
-      ventilator: {
-        type: Boolean,
-        default: false
-      }
-    },
-
-    availability: {
-      emergency: {
-        type: Boolean,
-        default: true
-      },
-      icuBeds: {
-        type: Number,
-        default: 0
-      },
-      ventilators: {
-        type: Number,
-        default: 0
-      },
-      traumaBeds: {
-        type: Number,
-        default: 0
-      }
-    },
-
-    rating: {
-      type: Number,
-      default: 4.0
+    status: {
+      type: String,
+      enum: ["Online", "Full", "Offline"],
+      default: "Online"
     }
   },
   {
     timestamps: true
   }
 );
-
-hospitalSchema.index({ geoLocation: "2dsphere" });
-
-hospitalSchema.pre("save", function () {
-  if (this.location?.latitude != null && this.location?.longitude != null) {
-    this.geoLocation = {
-      type: "Point",
-      coordinates: [this.location.longitude, this.location.latitude]
-    };
-  }
-});
 
 module.exports = mongoose.model("Hospital", hospitalSchema);

@@ -1,209 +1,271 @@
-import React, { useState } from "react";
+import { useState } from "react";
 import {
-  User,
-  Mail,
+  ArrowRight,
+  ChevronLeft,
+  Eye,
+  EyeOff,
   Lock,
-  LogIn,
-  X,
-  UserPlus,
+  Mail,
+  ShieldCheck,
+  Siren,
+  UserRound
 } from "lucide-react";
 
-function Auth({ onLogin, onClose }) {
-  const [isRegistering, setIsRegistering] = useState(false);
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000";
 
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+function Auth({ onLogin, onBack }) {
+  const [isLogin, setIsLogin] = useState(true);
+  const [showPassword, setShowPassword] = useState(false);
+  const [role, setRole] = useState("witness");
+  const [submitting, setSubmitting] = useState(false);
+  const [form, setForm] = useState({
+    name: "",
+    email: "",
+    password: "",
+    confirmPassword: ""
+  });
+  const [error, setError] = useState("");
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
+  const updateForm = (event) => {
+    setForm((current) => ({ ...current, [event.target.name]: event.target.value }));
+    setError("");
+  };
 
-    if (!email || !password) {
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setError("");
+
+    if (!form.email.trim() || !form.password) {
+      setError("Enter your email and password.");
       return;
     }
 
-    // Temporary frontend login.
-    // Backend authentication can be connected later.
+    if (!isLogin && !form.name.trim()) {
+      setError("Enter your full name.");
+      return;
+    }
 
-    const user = {
-      name: name || "Emergency User",
-      email,
-    };
+    if (!isLogin && form.password !== form.confirmPassword) {
+      setError("Passwords do not match.");
+      return;
+    }
 
-    localStorage.setItem(
-      "currentUser",
-      JSON.stringify(user)
-    );
+    if (form.password.length < 6) {
+      setError("Password must contain at least 6 characters.");
+      return;
+    }
 
-    onLogin(user);
+    setSubmitting(true);
+    try {
+      const response = await fetch(
+        `${API_BASE_URL}/api/auth/${isLogin ? "login" : "register"}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(
+            isLogin
+              ? { email: form.email.trim().toLowerCase(), password: form.password }
+              : {
+                  name: form.name.trim(),
+                  email: form.email.trim().toLowerCase(),
+                  password: form.password,
+                  role
+                }
+          )
+        }
+      );
+      const data = await response.json();
+
+      if (!response.ok || !data.success) {
+        setError(data.message || "Authentication failed. Please try again.");
+        return;
+      }
+
+      if (!data.token || !data.user) {
+        throw new Error("The server returned an incomplete authentication response.");
+      }
+
+      localStorage.setItem("smartrescue_token", data.token);
+      localStorage.setItem("smartrescue_user", JSON.stringify(data.user));
+      onLogin(data.user);
+    } catch (requestError) {
+      console.error("Authentication request failed:", requestError);
+      setError("Could not reach the server. Check your connection and try again.");
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div className="modal-overlay">
+    <div className="auth-page">
+      <section className="auth-brand-panel">
+        <button className="auth-back" type="button" onClick={onBack}>
+          <ChevronLeft size={18} />
+          Back to dashboard
+        </button>
 
-      <div className="auth-modal">
-
-        {/* Header */}
-        <div className="modal-header">
-
+        <div className="auth-brand">
+          <div className="auth-logo"><Siren size={30} /></div>
           <div>
-            <div className="hospital-symbol">
-              {isRegistering ? (
-                <UserPlus size={26} />
-              ) : (
-                <LogIn size={26} />
-              )}
-            </div>
-
-            <h2>
-              {isRegistering
-                ? "Create Account"
-                : "Welcome Back"}
-            </h2>
+            <h2>SMART<span>RESCUE</span></h2>
+            <p>EMERGENCY RESPONSE SYSTEM</p>
           </div>
-
-          <button
-            className="modal-close"
-            onClick={onClose}
-            type="button"
-          >
-            <X size={22} />
-          </button>
-
         </div>
 
+        <div className="auth-message">
+          <span className="eyebrow">SMARTER EMERGENCY COORDINATION</span>
+          <h1>Connecting help.<br /><span>When it matters.</span></h1>
+          <p>Access emergency reporting, hospital information and response coordination through one platform.</p>
+          <div className="auth-feature">
+            <ShieldCheck size={20} />
+            <span>A unified emergency response platform</span>
+          </div>
+        </div>
 
-        {/* Form */}
-        <form
-          className="auth-form"
-          onSubmit={handleSubmit}
-        >
+        <p className="auth-footer-text">Academic project prototype · SDG 3</p>
+      </section>
 
-          {/* Name */}
-          {isRegistering && (
-            <div className="form-group">
-
-              <label>
-                Full Name
-              </label>
-
-              <div className="input-with-icon">
-
-                <User size={18} />
-
-                <input
-                  type="text"
-                  value={name}
-                  onChange={(e) =>
-                    setName(e.target.value)
-                  }
-                  placeholder="Enter your name"
-                  required
-                />
-
-              </div>
-
-            </div>
-          )}
-
-
-          {/* Email */}
-          <div className="form-group">
-
-            <label>
-              Email
-            </label>
-
-            <div className="input-with-icon">
-
-              <Mail size={18} />
-
-              <input
-                type="email"
-                value={email}
-                onChange={(e) =>
-                  setEmail(e.target.value)
-                }
-                placeholder="Enter your email"
-                required
-              />
-
-            </div>
-
+      <section className="auth-form-panel">
+        <div className="auth-form-container">
+          <div className="auth-mobile-brand">
+            <div className="auth-logo"><Siren size={25} /></div>
+            <strong>SMART<span>RESCUE</span></strong>
           </div>
 
-
-          {/* Password */}
-          <div className="form-group">
-
-            <label>
-              Password
-            </label>
-
-            <div className="input-with-icon">
-
-              <Lock size={18} />
-
-              <input
-                type="password"
-                value={password}
-                onChange={(e) =>
-                  setPassword(e.target.value)
-                }
-                placeholder="Enter your password"
-                required
-              />
-
-            </div>
-
-          </div>
-
-
-          {/* Submit */}
-          <button
-            type="submit"
-            className="primary-button"
-          >
-            {isRegistering ? (
-              <>
-                <UserPlus size={18} />
-                Create Account
-              </>
-            ) : (
-              <>
-                <LogIn size={18} />
-                Login
-              </>
-            )}
-          </button>
-
-        </form>
-
-
-        {/* Switch */}
-        <div className="auth-switch">
-
-          <p>
-            {isRegistering
-              ? "Already have an account?"
-              : "Don't have an account?"}
+          <span className="eyebrow">{isLogin ? "WELCOME BACK" : "JOIN SMARTRESCUE"}</span>
+          <h2>{isLogin ? "Sign in to your account" : "Create your account"}</h2>
+          <p className="auth-subtitle">
+            {isLogin
+              ? "Enter your details to access your dashboard."
+              : "Register to explore the SmartRescue platform."}
           </p>
 
-          <button
-            type="button"
-            onClick={() =>
-              setIsRegistering(!isRegistering)
-            }
-          >
-            {isRegistering
-              ? "Login"
-              : "Create Account"}
-          </button>
+          <div className="auth-tabs">
+            <button
+              type="button"
+              className={isLogin ? "selected" : ""}
+              onClick={() => { setIsLogin(true); setError(""); }}
+            >
+              Login
+            </button>
+            <button
+              type="button"
+              className={!isLogin ? "selected" : ""}
+              onClick={() => { setIsLogin(false); setError(""); }}
+            >
+              Register
+            </button>
+          </div>
 
+          <form onSubmit={handleSubmit}>
+            {!isLogin && (
+              <label className="auth-label">
+                Full name
+                <div className="auth-input">
+                  <UserRound size={18} />
+                  <input
+                    name="name"
+                    autoComplete="name"
+                    required
+                    placeholder="Enter your full name"
+                    value={form.name}
+                    onChange={updateForm}
+                  />
+                </div>
+              </label>
+            )}
+
+            <label className="auth-label">
+              Email address
+              <div className="auth-input">
+                <Mail size={18} />
+                <input
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  placeholder="example@email.com"
+                  value={form.email}
+                  onChange={updateForm}
+                />
+              </div>
+            </label>
+
+            <label className="auth-label">
+              Password
+              <div className="auth-input">
+                <Lock size={18} />
+                <input
+                  name="password"
+                  type={showPassword ? "text" : "password"}
+                  autoComplete={isLogin ? "current-password" : "new-password"}
+                  minLength={6}
+                  required
+                  placeholder="Enter password"
+                  value={form.password}
+                  onChange={updateForm}
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                </button>
+              </div>
+            </label>
+
+            {!isLogin && (
+              <>
+                <label className="auth-label">
+                  Confirm password
+                  <div className="auth-input">
+                    <Lock size={18} />
+                    <input
+                      name="confirmPassword"
+                      type="password"
+                      autoComplete="new-password"
+                      minLength={6}
+                      required
+                      placeholder="Re-enter password"
+                      value={form.confirmPassword}
+                      onChange={updateForm}
+                    />
+                  </div>
+                </label>
+
+                <label className="auth-label">
+                  Account type
+                  <select
+                    className="role-select"
+                    value={role}
+                    onChange={(event) => setRole(event.target.value)}
+                  >
+                    <option value="witness">Citizen / Witness</option>
+                    <option value="hospital">Hospital Staff</option>
+                    <option value="ambulance">Ambulance Driver</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </label>
+              </>
+            )}
+
+            {error && <p className="auth-error" role="alert">{error}</p>}
+
+            <button className="auth-submit" type="submit" disabled={submitting}>
+              {submitting
+                ? "Please wait..."
+                : isLogin
+                  ? "Login to dashboard"
+                  : "Create account"}
+              {!submitting && <ArrowRight size={18} />}
+            </button>
+          </form>
+
+          <p className="auth-legal">Sign-in requires a connection to the SmartRescue backend.</p>
         </div>
-
-      </div>
-
+      </section>
     </div>
   );
 }

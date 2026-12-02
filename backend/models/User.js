@@ -1,0 +1,58 @@
+const mongoose = require("mongoose");
+
+const userSchema = new mongoose.Schema(
+  {
+    name: {
+      type: String,
+      required: [true, "Name is required"],
+      trim: true
+    },
+    email: {
+      type: String,
+      required: [true, "Email is required"],
+      unique: true,
+      lowercase: true,
+      trim: true
+    },
+    password: {
+      type: String,
+      required: [true, "Password is required"],
+      minlength: 6
+    },
+    role: {
+      type: String,
+      enum: ["witness", "hospital", "admin", "ambulance"],
+      default: "witness"
+    },
+    phone: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    // Emergency Medical Info (For quick retrieval when SOS is triggered)
+    bloodGroup: {
+      type: String,
+      enum: ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-", "Unknown", ""],
+      default: "Unknown"
+    },
+    allergies: {
+      type: String,
+      default: "None reported"
+    },
+    familyPhone: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    // Optional details if role is hospital
+    hospitalName: {
+      type: String,
+      default: ""
+    }
+  },
+  {
+    timestamps: true
+  }
+);
+
+module.exports = mongoose.model("User", userSchema);

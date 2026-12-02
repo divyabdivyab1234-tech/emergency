@@ -1,7 +1,7 @@
 const mongoose = require("mongoose");
 const dotenv = require("dotenv");
 
-const Hospital = require("./models/hospital");
+const Hospital = require("./models/Hospital");
 
 dotenv.config();
 
