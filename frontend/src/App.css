@@ -1102,3 +1102,847 @@ button { cursor: pointer; }
   color: #2b394f;
   background: white;
 }
+
+
+/* =========================================================
+   MEMBER 2: HOSPITAL ER & AMBULANCE RESPONDER PORTAL STYLES
+   ========================================================= */
+
+.responder-container {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.responder-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  background: white;
+  padding: 22px 26px;
+  border-radius: 14px;
+  border: 1px solid #e9edf3;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.02);
+}
+
+.responder-header h2 {
+  font: 800 23px 'Manrope', sans-serif;
+  color: #152238;
+  margin: 6px 0 4px;
+}
+
+.responder-header p {
+  color: #8391a4;
+  font-size: 13px;
+  margin: 0;
+}
+
+.responder-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.responder-select {
+  padding: 10px 12px;
+  border-radius: 9px;
+  border: 1px solid #dce3ee;
+  background: #fbfcfe;
+  color: #1e2d45;
+  font-size: 12px;
+  font-weight: 600;
+  outline: none;
+}
+
+.responder-select.compact {
+  padding: 7px 10px;
+  max-width: 240px;
+}
+
+.socket-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 11px;
+  border-radius: 20px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.socket-pill.online {
+  background: #ecfdf3;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+.socket-pill.offline {
+  background: #fff1f2;
+  color: #be123c;
+  border: 1px solid #fecdd3;
+}
+
+.responder-toast {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+.responder-toast.success {
+  background: #e9f9ee;
+  color: #166534;
+  border: 1px solid #bbf7d0;
+}
+.responder-toast.error {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+.responder-toast.alert {
+  background: #fff7ed;
+  color: #c2410c;
+  border: 1px solid #fed7aa;
+}
+
+.responder-empty-banner {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: #475569;
+}
+.responder-empty-banner p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #7c8b9e;
+}
+
+/* Hospital Bed Management Grid */
+.bed-command-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px;
+}
+
+.bed-card {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.bed-card-top {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.bed-card-top h3 {
+  margin: 4px 0 0;
+  font: 800 16px 'Manrope', sans-serif;
+  color: #172439;
+}
+
+.bed-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.ai-match-badge {
+  margin-left: auto;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 4px 9px;
+  border-radius: 20px;
+}
+.ai-match-badge.ready {
+  background: #ecfdf3;
+  color: #15803d;
+}
+.ai-match-badge.full {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.bed-stepper-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #f8fafd;
+  border: 1px solid #e9eef5;
+  border-radius: 12px;
+  padding: 12px 16px;
+}
+
+.stepper-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 1px solid #dce3ee;
+  background: white;
+  color: #24334a;
+  display: grid;
+  place-items: center;
+  transition: 0.15s;
+}
+.stepper-btn:hover:not(:disabled) {
+  background: #182844;
+  color: white;
+  border-color: #182844;
+}
+.stepper-btn.plus:hover:not(:disabled) {
+  background: #16a34a;
+  border-color: #16a34a;
+}
+.stepper-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.bed-count-display {
+  text-align: center;
+}
+.bed-count-display strong {
+  display: block;
+  font: 800 32px 'Manrope', sans-serif;
+  color: #152238;
+  line-height: 1;
+}
+.bed-count-display span {
+  font-size: 11px;
+  color: #8290a3;
+}
+
+.bed-progress-track {
+  width: 100%;
+  height: 8px;
+  background: #edf1f7;
+  border-radius: 99px;
+  overflow: hidden;
+}
+.bed-progress-fill {
+  height: 100%;
+  border-radius: 99px;
+  transition: width 0.25s ease;
+}
+.bed-progress-fill.icu {
+  background: #e94e59;
+}
+.bed-progress-fill.general {
+  background: #3b82f6;
+}
+
+.bed-inputs-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.bed-inputs-row label,
+.hospital-status-controls label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #5b697e;
+}
+.bed-inputs-row input,
+.hospital-status-controls select {
+  padding: 8px 10px;
+  border: 1px solid #dce3ee;
+  border-radius: 8px;
+  background: #fbfcfe;
+  color: #1d2c44;
+  font-size: 13px;
+}
+
+.hospital-meta-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 12px;
+}
+.hospital-meta-list > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid #f0f3f8;
+}
+.hospital-meta-list span {
+  color: #8593a6;
+}
+.hospital-meta-list strong {
+  color: #1f2e47;
+  text-align: right;
+}
+
+.hospital-status-controls {
+  margin-top: auto;
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+}
+.hospital-status-controls label {
+  flex: 1;
+}
+
+/* Split Layout for SOS Alerts + Dispatch Chat */
+.responder-split-grid {
+  display: grid;
+  grid-template-columns: 1.25fr 1fr;
+  gap: 18px;
+  align-items: start;
+}
+
+.sos-alert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: 540px;
+  overflow-y: auto;
+}
+
+.sos-alert-item {
+  border: 1px solid #e8edf4;
+  border-radius: 12px;
+  padding: 15px;
+  background: #fbfcfe;
+  cursor: pointer;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+.sos-alert-item:hover {
+  border-color: #c5d2e6;
+}
+.sos-alert-item.selected {
+  border-color: #e94e59;
+  background: white;
+  box-shadow: 0 4px 14px rgba(233, 78, 89, 0.08);
+}
+
+.sos-alert-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.sos-alert-badges {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sos-eta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #2563eb;
+  background: #eff6ff;
+  padding: 4px 9px;
+  border-radius: 20px;
+}
+
+.sos-alert-item h4 {
+  margin: 0 0 4px;
+  font: 700 15px 'Manrope', sans-serif;
+  color: #172439;
+}
+
+.sos-desc {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: #64748b;
+  line-height: 1.5;
+}
+
+.sos-meta-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11px;
+  color: #475569;
+  margin-bottom: 12px;
+}
+.sos-meta-grid span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sos-alert-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.bed-type-select {
+  padding: 9px 10px;
+  border-radius: 8px;
+  border: 1px solid #dce3ee;
+  background: white;
+  font-size: 12px;
+  color: #27364d;
+}
+
+.accept-btn {
+  flex: 1;
+  padding: 10px 14px;
+}
+.accept-btn:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+}
+
+/* Ambulance Driver Portal */
+.ambulance-top-grid {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr;
+  gap: 18px;
+}
+
+.dispatch-info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+
+.dispatch-detail-box {
+  background: #f8fafd;
+  border: 1px solid #e9eef5;
+  border-radius: 10px;
+  padding: 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.detail-label {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  color: #7c8b9e;
+}
+
+.dispatch-detail-box strong {
+  font-size: 13px;
+  color: #172439;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.dispatch-detail-box code {
+  font-size: 11px;
+  color: #334155;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.dispatch-detail-box small {
+  font-size: 11px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.severity-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.blood-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #b91c1c;
+  background: #fee2e2;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+.trip-controls-section {
+  border-top: 1px solid #edf1f7;
+  padding-top: 16px;
+}
+
+.trip-controls-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+.trip-controls-head strong {
+  font-size: 12px;
+  color: #172439;
+}
+
+.trip-stepper-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+}
+
+.trip-step-btn {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid #e1e7f0;
+  background: #fbfcfe;
+  text-align: left;
+  transition: all 0.2s ease;
+}
+.trip-step-btn:hover {
+  border-color: #93c5fd;
+  background: #f0f7ff;
+}
+.trip-step-btn.active {
+  background: #17263d;
+  border-color: #17263d;
+  color: white;
+}
+
+.step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: #e2e8f0;
+  color: #1e293b;
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+.trip-step-btn.active .step-num {
+  background: #e94e59;
+  color: white;
+}
+.trip-step-btn strong {
+  display: block;
+  font-size: 12px;
+}
+.trip-step-btn small {
+  font-size: 10px;
+  color: #64748b;
+}
+.trip-step-btn.active small {
+  color: #cbd5e1;
+}
+
+/* GPS Telemetry Card */
+.gps-mode-pill {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 5px 10px;
+  border-radius: 20px;
+  background: #f1f5f9;
+  color: #64748b;
+}
+.gps-mode-pill.live {
+  background: #ecfdf3;
+  color: #15803d;
+}
+.gps-mode-pill.sim {
+  background: #eff6ff;
+  color: #1d4ed8;
+}
+
+.gps-radar-box {
+  height: 155px;
+  border-radius: 12px;
+  background: #0f172a;
+  position: relative;
+  overflow: hidden;
+  margin-bottom: 14px;
+}
+
+.radar-grid {
+  position: absolute;
+  inset: 0;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+.radar-node {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 9px;
+  border-radius: 20px;
+  font-size: 10px;
+  font-weight: 700;
+  color: white;
+}
+.ambulance-node {
+  left: 14%;
+  bottom: 22%;
+  background: #2563eb;
+  box-shadow: 0 0 18px rgba(37, 99, 235, 0.65);
+}
+.scene-node {
+  left: 48%;
+  top: 28%;
+  background: #e94e59;
+  box-shadow: 0 0 16px rgba(233, 78, 89, 0.6);
+}
+.hospital-node {
+  right: 12%;
+  bottom: 24%;
+  background: #10b981;
+}
+
+.gps-metrics-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.gps-metric {
+  background: #f8fafd;
+  border: 1px solid #e9eef5;
+  border-radius: 9px;
+  padding: 10px 12px;
+}
+.gps-metric span {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  color: #7c8b9e;
+  letter-spacing: 0.7px;
+}
+.gps-metric strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 14px;
+  color: #172439;
+}
+
+.gps-actions-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.gps-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 11px 12px;
+  border-radius: 9px;
+  border: 1px solid #dce3ee;
+  background: white;
+  color: #1f2e47;
+  font-size: 12px;
+  font-weight: 700;
+}
+.gps-btn.active-live {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: white;
+}
+.gps-btn.sim {
+  background: #182844;
+  border-color: #182844;
+  color: white;
+}
+.gps-btn.active-sim {
+  background: #e94e59;
+  border-color: #e94e59;
+  color: white;
+}
+
+.gps-footnote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: #64748b;
+}
+
+/* Real-Time Dispatch Chat */
+.dispatch-chat-head {
+  align-items: center;
+}
+
+.dispatch-chat-title {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.dispatch-chat-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #edf4ff;
+  color: #3b66de;
+  display: grid;
+  place-items: center;
+}
+
+.dispatch-room-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  background: #f6f8fc;
+  border: 1px solid #e9eef5;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: #64748b;
+  margin-bottom: 12px;
+}
+.dispatch-room-bar strong {
+  color: #1e293b;
+}
+.dispatch-room-bar code {
+  margin-left: auto;
+  background: white;
+  border: 1px solid #e2e8f0;
+  padding: 2px 6px;
+  border-radius: 5px;
+  font-size: 10px;
+}
+
+.dispatch-messages {
+  height: 250px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #edf1f7;
+  border-radius: 10px;
+  background: #fbfcfe;
+  margin-bottom: 12px;
+}
+
+.dispatch-empty {
+  margin: auto;
+  text-align: center;
+  font-size: 12px;
+  color: #8996a8;
+  padding: 18px;
+}
+
+.dispatch-msg {
+  max-width: 84%;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-size: 12px;
+}
+.dispatch-msg.self {
+  align-self: flex-end;
+  background: #17263d;
+  color: white;
+}
+.dispatch-msg.other {
+  align-self: flex-start;
+  background: white;
+  border: 1px solid #e4e9f2;
+  color: #1e293b;
+}
+.dispatch-msg p {
+  margin: 5px 0 0;
+  line-height: 1.45;
+}
+
+.dispatch-msg-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  opacity: 0.82;
+}
+.role-chip {
+  text-transform: uppercase;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.25);
+}
+
+.dispatch-msg-system {
+  text-align: center;
+  font-size: 10px;
+  color: #7c8b9e;
+  padding: 4px 8px;
+}
+
+.quick-reply-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.quick-reply-chip {
+  border: 1px solid #dce3ee;
+  background: #f8fafd;
+  color: #334155;
+  border-radius: 20px;
+  padding: 5px 10px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.quick-reply-chip:hover {
+  background: #edf4ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.dispatch-input-row {
+  display: flex;
+  gap: 10px;
+}
+.dispatch-input-row input {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid #dce3ee;
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 12px;
+  outline: none;
+}
+.dispatch-input-row input:focus {
+  border-color: #3b82f6;
+}
+
+@media (max-width: 1100px) {
+  .bed-command-grid,
+  .responder-split-grid,
+  .ambulance-top-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .dispatch-info-grid,
+  .trip-stepper-grid,
+  .gps-actions-row {
+    grid-template-columns: 1fr;
+  }
+}

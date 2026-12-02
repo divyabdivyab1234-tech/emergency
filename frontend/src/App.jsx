@@ -1,5 +1,7 @@
 import Auth from "./components/Auth";
 import AdminDashboard from "./components/AdminDashboard";
+import HospitalDashboard from "./components/HospitalDashboard";
+import AmbulanceDashboard from "./components/AmbulanceDashboard";
 import { useEffect, useState } from "react";
 import {
   Siren, MapPin, Hospital, Navigation, Clock3,
@@ -40,6 +42,8 @@ const hospitalData = [
 const menuItems = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
   { id: "admin", label: "Admin Control & Heatmap", icon: ShieldAlert },
+  { id: "hospital", label: "Hospital ER Portal", icon: HeartPulse },
+  { id: "ambulance", label: "Ambulance Dispatch", icon: Truck },
   { id: "report", label: "Report Emergency", icon: FileText },
   { id: "hospitals", label: "Find Hospitals", icon: Hospital },
   { id: "tracking", label: "Ambulance Tracking", icon: Truck },
@@ -48,8 +52,6 @@ const menuItems = [
 ];
 
 function App() {
-  const [activePage, setActivePage] = useState("dashboard");
-  const [showAuth, setShowAuth] = useState(false);
   const [currentUser, setCurrentUser] = useState(() => {
     try {
       const saved = localStorage.getItem("smartrescue_user");
@@ -58,6 +60,12 @@ function App() {
       return null;
     }
   });
+  const [activePage, setActivePage] = useState(() => {
+    if (currentUser?.role === "hospital") return "hospital";
+    if (currentUser?.role === "ambulance") return "ambulance";
+    return "dashboard";
+  });
+  const [showAuth, setShowAuth] = useState(false);
   const [serverStatus, setServerStatus] = useState("Checking...");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notification, setNotification] = useState("");
@@ -396,6 +404,8 @@ function App() {
   const renderPage = () => {
     switch (activePage) {
       case "admin": return <AdminDashboard />;
+      case "hospital": return <HospitalDashboard currentUser={currentUser} />;
+      case "ambulance": return <AmbulanceDashboard currentUser={currentUser} />;
       case "report": return renderReport();
       case "hospitals": return renderHospitals();
       case "tracking": return renderTracking();
@@ -411,7 +421,13 @@ function App() {
       onLogin={(user) => {
         setCurrentUser(user);
         setShowAuth(false);
-        setActivePage("dashboard");
+        if (user?.role === "hospital") {
+          setActivePage("hospital");
+        } else if (user?.role === "ambulance") {
+          setActivePage("ambulance");
+        } else {
+          setActivePage("dashboard");
+        }
       }}
     />
   );

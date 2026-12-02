@@ -11,6 +11,7 @@ const connectDB = require("./config/db");
 const setupSocketHandlers = require("./socket/socketHandler");
 const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
+const responderRoutes = require("./routes/responderRoutes");
 
 const app = express();
 const server = http.createServer(app);
@@ -60,6 +61,7 @@ app.get("/api/status", (req, res) => {
 
 app.use("/api/auth", authRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/responder", responderRoutes);
 
 // Global Error Handler
 app.use((err, req, res, next) => {
