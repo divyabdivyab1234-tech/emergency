@@ -10,6 +10,9 @@ const {
 } = require("../controllers/adminController");
 const { verifyToken, requireAdmin } = require("../middleware/authMiddleware");
 
+// Protect all admin routes with JWT + Admin role check
+router.use(verifyToken, requireAdmin);
+
 // Stats for the 4 Admin KPI Cards
 router.get("/stats", getAdminStats);
 

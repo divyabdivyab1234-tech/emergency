@@ -7,16 +7,37 @@ import {
   Save,
   ShieldCheck,
 } from "lucide-react";
+import { saveUserMedicalProfile } from "../services/emergencyService";
 
-function MedicalProfile({ setNotification }) {
-  const [profile, setProfile] = useState({
-    name: "",
-    age: "",
-    bloodGroup: "",
-    allergies: "",
-    medicalConditions: "",
-    emergencyContact: "",
-  });
+const loadInitialProfile = (currentUser) => {
+  let saved = {};
+  try {
+    saved = JSON.parse(localStorage.getItem("medicalProfile") || "{}") || {};
+  } catch {
+    saved = {};
+  }
+
+  return {
+    name: saved.name || currentUser?.name || "",
+    age: saved.age || (currentUser?.age != null ? String(currentUser.age) : ""),
+    bloodGroup:
+      saved.bloodGroup ||
+      (currentUser?.bloodGroup && currentUser.bloodGroup !== "Unknown"
+        ? currentUser.bloodGroup
+        : ""),
+    allergies:
+      saved.allergies ||
+      (currentUser?.allergies && currentUser.allergies !== "None reported"
+        ? currentUser.allergies
+        : ""),
+    medicalConditions: saved.medicalConditions || currentUser?.medicalConditions || "",
+    emergencyContact: saved.emergencyContact || currentUser?.familyPhone || "",
+  };
+};
+
+function MedicalProfile({ setNotification, currentUser, onUserUpdated }) {
+  const [profile, setProfile] = useState(() => loadInitialProfile(currentUser));
+  const [saving, setSaving] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -27,17 +48,25 @@ function MedicalProfile({ setNotification }) {
     }));
   };
 
-  const handleSave = (e) => {
+  const handleSave = async (e) => {
     e.preventDefault();
+    setSaving(true);
 
-    localStorage.setItem(
-      "medicalProfile",
-      JSON.stringify(profile)
-    );
-
-    setNotification(
-      "Medical profile saved successfully."
-    );
+    try {
+      const result = await saveUserMedicalProfile(profile);
+      if (result.user) {
+        onUserUpdated?.(result.user);
+      }
+      setNotification(
+        result.savedToServer
+          ? "Medical profile saved to your account."
+          : "Medical profile saved locally."
+      );
+    } catch (error) {
+      setNotification(error.message || "Medical profile saved locally.");
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
@@ -289,9 +318,10 @@ function MedicalProfile({ setNotification }) {
         <button
           type="submit"
           className="primary-button"
+          disabled={saving}
         >
           <Save size={19} />
-          Save Medical Profile
+          {saving ? "Saving..." : "Save Medical Profile"}
         </button>
 
       </form>

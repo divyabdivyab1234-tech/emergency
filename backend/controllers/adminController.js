@@ -2,6 +2,7 @@ const Emergency = require("../models/Emergency");
 const Hospital = require("../models/Hospital");
 const Ambulance = require("../models/Ambulance");
 const User = require("../models/User");
+const hospitalRoutes = require("../routes/hospitalRoutes");
 
 // @desc    Get Admin Dashboard 4 Summary Cards & High-level KPIs
 // @route   GET /api/admin/stats
@@ -61,8 +62,8 @@ exports.getHeatmapData = async (req, res) => {
       .filter((e) => e.location && typeof e.location.lat === "number" && typeof e.location.lng === "number")
       .map((e) => {
         let weight = 1;
-        if (e.severity === "Severe") weight = 3;
-        else if (e.severity === "Moderate") weight = 2;
+        if (e.severity === "Critical" || e.severity === "Severe") weight = 3;
+        else if (e.severity === "High" || e.severity === "Moderate") weight = 2;
 
         return {
           id: e._id,
@@ -134,6 +135,15 @@ exports.updateEmergencyStatus = async (req, res) => {
 
     if (!updated) {
       return res.status(404).json({ success: false, message: "Emergency not found." });
+    }
+
+    if (req.io) {
+      const payload = {
+        emergencyId: updated._id,
+        status: updated.status
+      };
+      req.io.emit("emergency_status_updated", payload);
+      req.io.to(`emergency_${updated._id}`).emit("emergency_status_updated", payload);
     }
 
     return res.status(200).json({
@@ -378,6 +388,7 @@ exports.seedDemoData = async (req, res) => {
 
     await Emergency.deleteMany({});
     await Emergency.insertMany(sampleEmergencies);
+    hospitalRoutes.clearNearbyCache?.();
 
     return res.status(200).json({
       success: true,

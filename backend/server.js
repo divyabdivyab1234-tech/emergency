@@ -10,6 +10,7 @@ const ambulanceRoutes = require("./routes/ambulanceRoutes");
 const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const responderRoutes = require("./routes/responderRoutes");
+const emergencyRoutes = require("./routes/emergencyRoutes");
 
 dotenv.config();
 
@@ -57,7 +58,8 @@ app.get("/api/status", (req, res) => {
     modules: {
       auth: "JWT & Role-Based Access",
       realtime: "Socket.IO Active",
-      admin: "KPIs & Heatmap Layer Ready"
+      admin: "KPIs & Heatmap Layer Ready",
+      emergencies: "SOS Reporting & AI Triage Active"
     }
   });
 });
@@ -67,6 +69,7 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/responder", responderRoutes);
 app.use("/api/hospitals", hospitalRoutes);
 app.use("/api/ambulance", ambulanceRoutes);
+app.use("/api/emergencies", emergencyRoutes);
 
 app.use((err, req, res, next) => {
   console.error("Server Error:", err);

@@ -17,7 +17,7 @@ function HospitalCard({ hospital, onViewDetails }) {
     facilities.push("Emergency");
   }
 
-  if (hospital.facilities?.icu) {
+  if (hospital.facilities?.icu || (hospital.icuBeds?.available ?? 0) > 0 || (hospital.availability?.icuBeds ?? 0) > 0) {
     facilities.push("ICU");
   }
 
@@ -38,9 +38,15 @@ function HospitalCard({ hospital, onViewDetails }) {
     facilities.push("Oxygen");
   }
 
-  if (hospital.facilities?.ventilator) {
+  if (hospital.facilities?.ventilator || (hospital.availability?.ventilators ?? 0) > 0) {
     facilities.push("Ventilator");
   }
+
+  const displayAddress = hospital.address || hospital.location?.address || "Bengaluru";
+  const displayCity = hospital.city || hospital.location?.city || "";
+  const icuBedsCount = hospital.availability?.icuBeds ?? hospital.icuBeds?.available ?? 0;
+  const ventilatorsCount = hospital.availability?.ventilators ?? 0;
+  const traumaBedsCount = hospital.availability?.traumaBeds ?? hospital.generalBeds?.available ?? 0;
 
   return (
     <div className="hospital-card">
@@ -74,7 +80,7 @@ function HospitalCard({ hospital, onViewDetails }) {
           <div className="hospital-location">
             <MapPin size={15} />
             <span>
-              {hospital.address}, {hospital.city}
+              {displayAddress}{displayCity ? `, ${displayCity}` : ""}
             </span>
           </div>
         </div>
@@ -107,21 +113,21 @@ function HospitalCard({ hospital, onViewDetails }) {
           <div>
             <span>ICU Beds</span>
             <strong>
-              {hospital.availability?.icuBeds ?? 0}
+              {icuBedsCount}
             </strong>
           </div>
 
           <div>
             <span>Ventilators</span>
             <strong>
-              {hospital.availability?.ventilators ?? 0}
+              {ventilatorsCount}
             </strong>
           </div>
 
           <div>
-            <span>Trauma Beds</span>
+            <span>Trauma / Gen</span>
             <strong>
-              {hospital.availability?.traumaBeds ?? 0}
+              {traumaBedsCount}
             </strong>
           </div>
         </div>

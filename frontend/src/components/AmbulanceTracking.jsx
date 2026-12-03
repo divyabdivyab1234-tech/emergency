@@ -12,6 +12,7 @@ import {
   Square,
 } from "lucide-react";
 import AmbulanceMap from "./AmbulanceMap";
+import DispatchChat from "./DispatchChat";
 import {
   createAmbulanceRequest,
   createAmbulanceSocket,
@@ -35,6 +36,7 @@ const haversineKm = (lat1, lng1, lat2, lng2) => {
 
 function AmbulanceTracking({
   setNotification,
+  currentUser,
   selectedRequest,
   selectedHospital,
   selectedEmergency,
@@ -47,6 +49,7 @@ function AmbulanceTracking({
   const [loadError, setLoadError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   const [socketStatus, setSocketStatus] = useState("Connecting...");
+  const [socketInstance, setSocketInstance] = useState(null);
   const [gpsStatus, setGpsStatus] = useState("Not started");
   const [ambulanceLocation, setAmbulanceLocation] = useState(null);
   const [demoRunning, setDemoRunning] = useState(false);
@@ -116,9 +119,13 @@ function AmbulanceTracking({
   const requestAmbulance = async () => {
     const origin = accidentLocation || selectedEmergency;
     const hospitalLatitude =
-      selectedHospital?.latitude ?? selectedHospital?.location?.latitude;
+      selectedHospital?.latitude ??
+      selectedHospital?.location?.latitude ??
+      selectedHospital?.location?.lat;
     const hospitalLongitude =
-      selectedHospital?.longitude ?? selectedHospital?.location?.longitude;
+      selectedHospital?.longitude ??
+      selectedHospital?.location?.longitude ??
+      selectedHospital?.location?.lng;
 
     if (
       !selectedEmergency?.reportId ||
@@ -136,6 +143,7 @@ function AmbulanceTracking({
       setError("");
       const data = await createAmbulanceRequest({
         reportId: selectedEmergency.reportId,
+        emergencyId: selectedEmergency._id || selectedEmergency.id || null,
         hospitalId: selectedHospital._id || `osm-${selectedHospital.name}`,
         hospitalName: selectedHospital.name,
         hospitalLatitude,
@@ -157,14 +165,36 @@ function AmbulanceTracking({
     if (!request?.requestId) return;
 
     const socket = createAmbulanceSocket();
+    setSocketInstance(socket);
+    const emergencyRoomId = request.emergencyId || selectedEmergency?._id || selectedEmergency?.id;
+
     socket.on("connect", () => {
       setSocketStatus("Connected");
       socket.emit("ambulance:join", { requestId: request.requestId });
+      if (emergencyRoomId) {
+        socket.emit("join_room", {
+          room: `emergency_${emergencyRoomId}`,
+          role: "witness",
+          userName: currentUser?.name || "Witness"
+        });
+      }
     });
     socket.on("disconnect", () => setSocketStatus("Disconnected"));
     socket.on("connect_error", () =>
       setSocketStatus("Connection unavailable")
     );
+    socket.on("ambulance:request:updated", (updated) => {
+      if (updated?.requestId !== request.requestId) return;
+      setRequest(updated);
+      if (Number.isFinite(updated.currentLatitude) && Number.isFinite(updated.currentLongitude)) {
+        setAmbulanceLocation({
+          latitude: updated.currentLatitude,
+          longitude: updated.currentLongitude,
+          timestamp: updated.lastUpdated,
+          status: updated.status,
+        });
+      }
+    });
     socket.on("ambulance:location:update", (update) => {
       if (update.requestId !== request.requestId) return;
       setAmbulanceLocation({
@@ -185,9 +215,21 @@ function AmbulanceTracking({
           : current
       );
     });
+    socket.on("ambulance_location_updated", (update) => {
+      if (!Number.isFinite(Number(update?.lat)) || !Number.isFinite(Number(update?.lng))) return;
+      setAmbulanceLocation({
+        latitude: Number(update.lat),
+        longitude: Number(update.lng),
+        timestamp: update.timestamp || new Date().toISOString(),
+        status: update.status || "EN_ROUTE",
+      });
+    });
 
-    return () => socket.disconnect();
-  }, [request?.requestId]);
+    return () => {
+      setSocketInstance(null);
+      socket.disconnect();
+    };
+  }, [currentUser?.name, request?.emergencyId, request?.requestId, selectedEmergency?._id, selectedEmergency?.id]);
 
   useEffect(
     () => () => {
@@ -253,7 +295,10 @@ function AmbulanceTracking({
     : "Waiting for update";
   const requestStatus = request?.status || "UNKNOWN";
   const trackingActive =
-    requestStatus === "EN_ROUTE" || requestStatus === "ARRIVED";
+    requestStatus === "ASSIGNED" ||
+    requestStatus === "ACCEPTED" ||
+    requestStatus === "EN_ROUTE" ||
+    requestStatus === "ARRIVED";
   const hospitalName = selectedHospital?.name || request?.hospitalName;
   const emergencyLocation =
     selectedEmergency?.locationText ||
@@ -508,86 +553,106 @@ function AmbulanceTracking({
             </div>
           )}
 
-          {trackingActive && (
-            <>
-              {request.ambulanceId && (
-                <div className="tracking-card">
-                  <div className="ambulance-mode-controls">
-                    <button className="outline-button" type="button" onClick={startRealGps}>
-                      <Navigation size={17} />
-                      Start Real GPS
-                    </button>
-                    <button className="outline-button" type="button" onClick={stopGps}>
-                      <Square size={17} />
-                      Stop Real GPS
-                    </button>
-                    <button
-                      className="primary-button"
-                      type="button"
-                      onClick={startDemo}
-                      disabled={demoRunning}
-                    >
-                      <Play size={17} />
-                      Start Demo
-                    </button>
-                    {demoRunning && (
-                      <button className="outline-button" type="button" onClick={stopDemo}>
-                        <Square size={17} />
-                        Stop Demo
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="tracking-device-status">
-                    <span>Socket: {socketStatus}</span>
-                    <span>GPS: {gpsStatus}</span>
-                  </div>
-
-                  <AmbulanceMap
-                    request={request}
-                    ambulanceLocation={ambulanceLocation}
-                  />
-                </div>
-              )}
-
-              <div className="dashboard-grid">
-                <div className="content-card">
-                  <Clock size={23} />
-                  <h3>Estimated Arrival</h3>
-                  <strong className="large-value">
-                    {etaMinutes == null ? "Waiting" : `${etaMinutes} minutes`}
-                  </strong>
-                  <p>Estimated from remaining distance at 40 km/h.</p>
-                </div>
-                <div className="content-card">
-                  <Navigation size={23} />
-                  <h3>Remaining Distance</h3>
-                  <strong className="large-value">
-                    {distanceKm == null ? "Waiting" : `${distanceKm.toFixed(1)} km`}
-                  </strong>
-                  <p>Current ambulance location to hospital.</p>
-                </div>
-                <div className="content-card">
-                  <MapPin size={23} />
-                  <h3>Current Location</h3>
-                  {ambulanceLocation ? (
-                    <strong>
-                      {ambulanceLocation.latitude.toFixed(6)},{" "}
-                      {ambulanceLocation.longitude.toFixed(6)}
-                    </strong>
-                  ) : (
-                    <p>Waiting for the first GPS update.</p>
-                  )}
-                  <p>Last updated: {lastUpdatedText}</p>
-                </div>
-                <div className="content-card">
-                  <Activity size={23} />
-                  <h3>Response Status</h3>
-                  <span className="status-pill completed">{requestStatus}</span>
-                </div>
+          <div className="tracking-card">
+            {trackingActive && request.ambulanceId && (
+              <div className="ambulance-mode-controls">
+                <button className="outline-button" type="button" onClick={startRealGps}>
+                  <Navigation size={17} />
+                  Start Real GPS
+                </button>
+                <button className="outline-button" type="button" onClick={stopGps}>
+                  <Square size={17} />
+                  Stop Real GPS
+                </button>
+                <button
+                  className="primary-button"
+                  type="button"
+                  onClick={startDemo}
+                  disabled={demoRunning}
+                >
+                  <Play size={17} />
+                  Start Demo
+                </button>
+                {demoRunning && (
+                  <button className="outline-button" type="button" onClick={stopDemo}>
+                    <Square size={17} />
+                    Stop Demo
+                  </button>
+                )}
               </div>
-            </>
+            )}
+
+            <div className="tracking-device-status">
+              <span>Socket: {socketStatus}</span>
+              <span>GPS: {gpsStatus}</span>
+            </div>
+
+            <AmbulanceMap
+              request={request}
+              ambulanceLocation={ambulanceLocation}
+            />
+          </div>
+
+          {trackingActive && (
+            <div className="dashboard-grid">
+              <div className="content-card">
+                <Clock size={23} />
+                <h3>Estimated Arrival</h3>
+                <strong className="large-value">
+                  {etaMinutes == null ? "Waiting" : `${etaMinutes} minutes`}
+                </strong>
+                <p>Estimated from remaining distance at 40 km/h.</p>
+              </div>
+              <div className="content-card">
+                <Navigation size={23} />
+                <h3>Remaining Distance</h3>
+                <strong className="large-value">
+                  {distanceKm == null ? "Waiting" : `${distanceKm.toFixed(1)} km`}
+                </strong>
+                <p>Current ambulance location to hospital.</p>
+              </div>
+              <div className="content-card">
+                <MapPin size={23} />
+                <h3>Current Location</h3>
+                {ambulanceLocation ? (
+                  <strong>
+                    {ambulanceLocation.latitude.toFixed(6)},{" "}
+                    {ambulanceLocation.longitude.toFixed(6)}
+                  </strong>
+                ) : (
+                  <p>Waiting for the first GPS update.</p>
+                )}
+                <p>Last updated: {lastUpdatedText}</p>
+              </div>
+              <div className="content-card">
+                <Activity size={23} />
+                <h3>Response Status</h3>
+                <span className="status-pill completed">{requestStatus}</span>
+              </div>
+            </div>
           )}
+
+          <div className="tracking-card">
+            <DispatchChat
+              socket={socketInstance}
+              connected={socketStatus === "Connected"}
+              room={
+                request.emergencyId || selectedEmergency?._id || selectedEmergency?.id
+                  ? `emergency_${request.emergencyId || selectedEmergency?._id || selectedEmergency?.id}`
+                  : request.requestId
+              }
+              senderName={currentUser?.name || "Witness at Scene"}
+              senderRole="witness"
+              quickReplies={[
+                "Patient is conscious, waiting at main road",
+                "Sending ambulance access details now",
+                "Can you share current ETA?"
+              ]}
+              title="Live Witness & Dispatch Chat"
+              subtitle="Communicate directly with the assigned ambulance driver & hospital ER"
+              activeIncidentLabel={`Request ${request.requestId} · ${hospitalName || "Hospital ER"}`}
+            />
+          </div>
         </>
       )}
     </section>

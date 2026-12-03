@@ -76,8 +76,11 @@ exports.register = async (req, res) => {
         name: newUser.name,
         email: newUser.email,
         role: newUser.role,
+        phone: newUser.phone,
+        age: newUser.age,
         bloodGroup: newUser.bloodGroup,
         allergies: newUser.allergies,
+        medicalConditions: newUser.medicalConditions,
         familyPhone: newUser.familyPhone,
         hospitalName: newUser.hospitalName
       }
@@ -134,8 +137,11 @@ exports.login = async (req, res) => {
         name: user.name,
         email: user.email,
         role: user.role,
+        phone: user.phone,
+        age: user.age,
         bloodGroup: user.bloodGroup,
         allergies: user.allergies,
+        medicalConditions: user.medicalConditions,
         familyPhone: user.familyPhone,
         hospitalName: user.hospitalName
       }
@@ -170,6 +176,65 @@ exports.getMe = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to fetch profile.",
+      error: error.message
+    });
+  }
+};
+
+// @desc    Update current user's medical & emergency profile
+// @route   PUT /api/auth/profile
+exports.updateProfile = async (req, res) => {
+  try {
+    const body = req.body || {};
+    const updates = {};
+
+    if (typeof body.name === "string" && body.name.trim()) {
+      updates.name = body.name.trim();
+    }
+    if (body.age !== undefined && body.age !== "") {
+      const parsedAge = Number(body.age);
+      if (Number.isFinite(parsedAge) && parsedAge >= 0 && parsedAge <= 130) {
+        updates.age = Math.floor(parsedAge);
+      }
+    }
+    if (typeof body.phone === "string") {
+      updates.phone = body.phone.trim();
+    }
+    if (typeof body.bloodGroup === "string") {
+      updates.bloodGroup = body.bloodGroup || "Unknown";
+    }
+    if (typeof body.allergies === "string") {
+      updates.allergies = body.allergies.trim() || "None reported";
+    }
+    if (typeof body.medicalConditions === "string") {
+      updates.medicalConditions = body.medicalConditions.trim();
+    }
+    const nextFamilyPhone = body.familyPhone ?? body.emergencyContact;
+    if (typeof nextFamilyPhone === "string") {
+      updates.familyPhone = nextFamilyPhone.trim();
+    }
+
+    const user = await User.findByIdAndUpdate(req.user.id, updates, {
+      new: true,
+      runValidators: true
+    }).select("-password");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found."
+      });
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: "Medical profile updated successfully.",
+      user
+    });
+  } catch (error) {
+    return res.status(500).json({
+      success: false,
+      message: "Failed to update medical profile.",
       error: error.message
     });
   }

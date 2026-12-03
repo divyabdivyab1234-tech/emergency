@@ -45,9 +45,10 @@ const setupSocketHandlers = (io) => {
         timestamp: new Date().toISOString()
       };
 
-      // Broadcast immediately to Admin Control Room & Hospital Portals
+      // Broadcast immediately to Admin Control Room, Hospital Portals & Ambulance Fleet
       io.to("admin_room").emit("new_sos_alert", alertPayload);
       io.to("hospital_room").emit("new_sos_alert", alertPayload);
+      io.to("ambulance_room").emit("new_sos_alert", alertPayload);
       io.emit("global_emergency_alert", alertPayload);
 
       // Acknowledge back to sender
@@ -60,16 +61,29 @@ const setupSocketHandlers = (io) => {
 
     // 2. Live Ambulance GPS Update (from Member 2 Ambulance Driver)
     socket.on("update_location", (data) => {
-      // data: { emergencyId, ambulanceId, lat, lng, speed, heading }
-      const { emergencyId, lat, lng } = data;
+      // data: { emergencyId, requestId, ambulanceId, vehicleNumber, lat, lng, speed, heading }
+      const { emergencyId, requestId, lat, lng } = data;
+      const timestamp = new Date().toISOString();
 
       // Stream coordinates to the specific incident room (where Member 1 is tracking)
       if (emergencyId) {
         io.to(`emergency_${emergencyId}`).emit("ambulance_location_updated", {
           ambulanceId: data.ambulanceId,
+          vehicleNumber: data.vehicleNumber,
           lat,
           lng,
-          timestamp: new Date().toISOString()
+          timestamp
+        });
+      }
+
+      if (requestId) {
+        io.to(requestId).emit("ambulance:location:update", {
+          ambulanceId: data.vehicleNumber || data.ambulanceId,
+          requestId,
+          latitude: lat,
+          longitude: lng,
+          timestamp,
+          status: data.status || "EN_ROUTE"
         });
       }
 

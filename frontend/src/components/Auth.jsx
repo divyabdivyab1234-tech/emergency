@@ -22,7 +22,8 @@ function Auth({ onLogin, onBack }) {
     name: "",
     email: "",
     password: "",
-    confirmPassword: ""
+    confirmPassword: "",
+    hospitalName: ""
   });
   const [error, setError] = useState("");
 
@@ -69,12 +70,15 @@ function Auth({ onLogin, onBack }) {
                   name: form.name.trim(),
                   email: form.email.trim().toLowerCase(),
                   password: form.password,
-                  role
+                  role,
+                  ...(role === "hospital" && form.hospitalName.trim()
+                    ? { hospitalName: form.hospitalName.trim() }
+                    : {})
                 }
           )
         }
       );
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok || !data.success) {
         setError(data.message || "Authentication failed. Please try again.");
@@ -248,6 +252,20 @@ function Auth({ onLogin, onBack }) {
                     <option value="admin">Admin</option>
                   </select>
                 </label>
+
+                {role === "hospital" && (
+                  <label className="auth-label">
+                    Hospital name (optional)
+                    <div className="auth-input">
+                      <input
+                        name="hospitalName"
+                        placeholder="e.g. Manipal Hospital"
+                        value={form.hospitalName}
+                        onChange={updateForm}
+                      />
+                    </div>
+                  </label>
+                )}
               </>
             )}
 

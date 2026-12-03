@@ -2,6 +2,8 @@ const mongoose = require("mongoose");
 const Hospital = require("../models/Hospital");
 const Ambulance = require("../models/Ambulance");
 const Emergency = require("../models/Emergency");
+const AmbulanceRequest = require("../models/ambulanceRequest");
+const hospitalRoutes = require("../routes/hospitalRoutes");
 
 const AMBULANCE_STATUS_MAP = {
   available: { ambulanceStatus: "Available", emergencyStatus: null, clearEmergency: true },
@@ -174,6 +176,7 @@ exports.updateHospitalBeds = async (req, res) => {
     }
 
     await hospital.save();
+    hospitalRoutes.clearNearbyCache?.();
 
     if (req.io) {
       req.io.emit("hospital_beds_updated", {
@@ -247,6 +250,20 @@ exports.acceptPatient = async (req, res) => {
     }
 
     await hospital.save();
+    hospitalRoutes.clearNearbyCache?.();
+
+    // Find or auto-assign an ambulance unit
+    let assignedAmb = null;
+    if (ambulanceId && isValidObjectId(ambulanceId)) {
+      assignedAmb = await Ambulance.findById(ambulanceId);
+    } else if (ambulanceId) {
+      assignedAmb = await Ambulance.findOne({ vehicleNumber: ambulanceId });
+    }
+    if (!assignedAmb) {
+      assignedAmb =
+        (await Ambulance.findOne({ hospital: hospital._id, status: "Available" })) ||
+        (await Ambulance.findOne({ status: "Available" }));
+    }
 
     let updatedEmergency = null;
     if (emergencyId && isValidObjectId(emergencyId)) {
@@ -254,14 +271,60 @@ exports.acceptPatient = async (req, res) => {
         assignedHospital: hospital._id,
         status: "assigned"
       };
-      if (ambulanceId && isValidObjectId(ambulanceId)) {
-        emergencyUpdate.assignedAmbulance = ambulanceId;
+      if (assignedAmb) {
+        emergencyUpdate.assignedAmbulance = assignedAmb._id;
       }
       updatedEmergency = await Emergency.findByIdAndUpdate(emergencyId, emergencyUpdate, {
         new: true
       })
         .populate("assignedHospital", "name phone location")
         .populate("assignedAmbulance", "vehicleNumber driverName driverPhone");
+    } else if (emergencyId) {
+      updatedEmergency = await Emergency.findOneAndUpdate(
+        { reportId: emergencyId },
+        {
+          assignedHospital: hospital._id,
+          status: "assigned",
+          ...(assignedAmb ? { assignedAmbulance: assignedAmb._id } : {})
+        },
+        { new: true }
+      )
+        .populate("assignedHospital", "name phone location")
+        .populate("assignedAmbulance", "vehicleNumber driverName driverPhone");
+    }
+
+    if (assignedAmb) {
+      assignedAmb.status = "Dispatched";
+      if (updatedEmergency?._id) {
+        assignedAmb.currentEmergency = updatedEmergency._id;
+      }
+      await assignedAmb.save();
+    }
+
+    // Sync matching witness AmbulanceRequest (if one exists for this emergency or reportId)
+    let updatedRequest = null;
+    const reqLookup = [];
+    if (updatedEmergency?._id) reqLookup.push({ emergencyId: updatedEmergency._id });
+    if (updatedEmergency?.reportId) reqLookup.push({ reportId: updatedEmergency.reportId });
+    if (emergencyId && !isValidObjectId(emergencyId)) reqLookup.push({ reportId: emergencyId });
+
+    if (reqLookup.length > 0) {
+      const matchingReq = await AmbulanceRequest.findOne({
+        $or: reqLookup,
+        status: { $in: ["REQUESTED", "ACCEPTED", "ASSIGNED"] }
+      }).sort({ createdAt: -1 });
+
+      if (matchingReq) {
+        matchingReq.status = "EN_ROUTE";
+        matchingReq.ambulanceId = assignedAmb?.vehicleNumber || "KA-01-EM-1081";
+        matchingReq.vehicleNumber = assignedAmb?.vehicleNumber || "KA-01-EM-1081";
+        matchingReq.currentLatitude =
+          assignedAmb?.currentLocation?.lat ?? hospital.location?.lat ?? matchingReq.hospitalLatitude;
+        matchingReq.currentLongitude =
+          assignedAmb?.currentLocation?.lng ?? hospital.location?.lng ?? matchingReq.hospitalLongitude;
+        matchingReq.lastUpdated = new Date();
+        updatedRequest = await matchingReq.save();
+      }
     }
 
     if (req.io) {
@@ -270,6 +333,7 @@ exports.acceptPatient = async (req, res) => {
         name: hospital.name,
         icuBeds: hospital.icuBeds,
         generalBeds: hospital.generalBeds,
+        availability: hospital.availability,
         status: hospital.status,
         updatedAt: new Date().toISOString()
       });
@@ -279,6 +343,8 @@ exports.acceptPatient = async (req, res) => {
         status: "assigned",
         hospitalId: hospital._id,
         hospitalName: hospital.name,
+        ambulanceId: assignedAmb?._id?.toString() || null,
+        vehicleNumber: assignedAmb?.vehicleNumber || "",
         bedReserved: useIcu ? "ICU" : "General",
         eta: eta || "8 mins",
         timestamp: new Date().toISOString()
@@ -291,13 +357,29 @@ exports.acceptPatient = async (req, res) => {
           statusPayload
         );
       }
+
+      if (updatedRequest) {
+        req.io.to(updatedRequest.requestId).emit("ambulance:request:updated", updatedRequest);
+        req.io.to("ambulance_room").emit("ambulance:request:updated", updatedRequest);
+        req.io.to("hospital_room").emit("ambulance:request:updated", updatedRequest);
+        req.io.to(updatedRequest.requestId).emit("ambulance:location:update", {
+          ambulanceId: updatedRequest.ambulanceId,
+          requestId: updatedRequest.requestId,
+          latitude: updatedRequest.currentLatitude,
+          longitude: updatedRequest.currentLongitude,
+          timestamp: updatedRequest.lastUpdated.toISOString(),
+          status: updatedRequest.status
+        });
+      }
     }
 
     return res.status(200).json({
       success: true,
-      message: `${useIcu ? "ICU" : "General"} bed reserved at ${hospital.name}.`,
+      message: `${useIcu ? "ICU" : "General"} bed reserved at ${hospital.name}${assignedAmb ? ` & ${assignedAmb.vehicleNumber} dispatched` : ""}.`,
       hospital,
-      emergency: updatedEmergency
+      emergency: updatedEmergency,
+      ambulance: assignedAmb,
+      request: updatedRequest
     });
   } catch (error) {
     return res.status(500).json({
@@ -384,6 +466,46 @@ exports.updateAmbulanceStatus = async (req, res) => {
       }).populate("assignedHospital", "name phone location");
     }
 
+    // Also sync matching AmbulanceRequest(s) for Witness tracking
+    let syncedRequest = null;
+    const reqOrClauses = [
+      { ambulanceId: ambulance._id.toString() },
+      { ambulanceId: ambulance.vehicleNumber },
+      { vehicleNumber: ambulance.vehicleNumber }
+    ];
+    if (linkedEmergencyId && isValidObjectId(linkedEmergencyId)) {
+      reqOrClauses.push({ emergencyId: linkedEmergencyId });
+    }
+    if (updatedEmergency?.reportId) {
+      reqOrClauses.push({ reportId: updatedEmergency.reportId });
+    }
+    const activeReq = await AmbulanceRequest.findOne({
+      $or: reqOrClauses,
+      status: { $ne: "COMPLETED" }
+    }).sort({ createdAt: -1 });
+
+    if (activeReq) {
+      if (nextLat !== undefined && nextLng !== undefined) {
+        activeReq.currentLatitude = ambulance.currentLocation.lat;
+        activeReq.currentLongitude = ambulance.currentLocation.lng;
+        activeReq.lastUpdated = new Date();
+      }
+      if (mapped) {
+        if (mapped.ambulanceStatus === "EnRoute" || mapped.ambulanceStatus === "Dispatched") {
+          activeReq.status = "EN_ROUTE";
+        } else if (mapped.ambulanceStatus === "Busy") {
+          activeReq.status = "ARRIVED";
+        } else if (mapped.clearEmergency) {
+          activeReq.status = "COMPLETED";
+        }
+      }
+      if (!activeReq.ambulanceId) {
+        activeReq.ambulanceId = ambulance.vehicleNumber;
+        activeReq.vehicleNumber = ambulance.vehicleNumber;
+      }
+      syncedRequest = await activeReq.save();
+    }
+
     if (req.io) {
       if (nextLat !== undefined && nextLng !== undefined) {
         const locationPayload = {
@@ -404,6 +526,16 @@ exports.updateAmbulanceStatus = async (req, res) => {
             "ambulance_location_updated",
             locationPayload
           );
+        }
+        if (syncedRequest) {
+          req.io.to(syncedRequest.requestId).emit("ambulance:location:update", {
+            ambulanceId: syncedRequest.ambulanceId,
+            requestId: syncedRequest.requestId,
+            latitude: ambulance.currentLocation.lat,
+            longitude: ambulance.currentLocation.lng,
+            timestamp: new Date().toISOString(),
+            status: syncedRequest.status
+          });
         }
       }
 
@@ -427,6 +559,9 @@ exports.updateAmbulanceStatus = async (req, res) => {
             "emergency_status_updated",
             statusPayload
           );
+        }
+        if (syncedRequest) {
+          req.io.to(syncedRequest.requestId).emit("ambulance:request:updated", syncedRequest);
         }
       }
     }

@@ -35,9 +35,9 @@ function FitMap({ location, hospitals }) {
       ...hospitals
         .map((hospital) => {
           const latitude =
-            hospital.latitude ?? hospital.location?.latitude;
+            hospital.latitude ?? hospital.location?.latitude ?? hospital.location?.lat;
           const longitude =
-            hospital.longitude ?? hospital.location?.longitude;
+            hospital.longitude ?? hospital.location?.longitude ?? hospital.location?.lng;
           return Number.isFinite(latitude) &&
             Number.isFinite(longitude)
             ? [latitude, longitude]
@@ -87,9 +87,9 @@ function HospitalMap({ location, hospitals, onViewDetails }) {
 
         {hospitals.map((hospital) => {
           const latitude =
-            hospital.latitude ?? hospital.location?.latitude;
+            hospital.latitude ?? hospital.location?.latitude ?? hospital.location?.lat;
           const longitude =
-            hospital.longitude ?? hospital.location?.longitude;
+            hospital.longitude ?? hospital.location?.longitude ?? hospital.location?.lng;
 
           if (
             !Number.isFinite(latitude) ||

@@ -2,6 +2,11 @@ const mongoose = require("mongoose");
 
 const emergencySchema = new mongoose.Schema(
   {
+    reportId: {
+      type: String,
+      index: true,
+      default: () => `ER${Date.now().toString().slice(-8)}`
+    },
     reportedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -19,10 +24,12 @@ const emergencySchema = new mongoose.Schema(
       type: String,
       enum: [
         "Road Accident",
+        "Medical Emergency",
         "Cardiac Emergency",
         "Fire Emergency",
         "Fall / Fracture",
         "Respiratory Distress",
+        "Emergency SOS",
         "Other"
       ],
       default: "Road Accident"
@@ -43,7 +50,7 @@ const emergencySchema = new mongoose.Schema(
     // Predicted by AI (Member 4) or set manually
     severity: {
       type: String,
-      enum: ["Severe", "Moderate", "Minor"],
+      enum: ["Critical", "Severe", "High", "Moderate", "Minor"],
       default: "Moderate"
     },
     // Life cycle status of the emergency

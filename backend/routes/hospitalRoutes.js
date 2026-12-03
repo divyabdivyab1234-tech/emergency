@@ -25,8 +25,13 @@ const getHospitalFacilities = (hospital) => ({
     hospital.emergencyDepartment ||
     hospital.facilities?.emergency ||
     hospital.availability?.emergency ||
+    hospital.status === "Online" ||
     false,
-  icu: hospital.facilities?.icu || false,
+  icu:
+    hospital.facilities?.icu ||
+    (hospital.icuBeds?.available ?? 0) > 0 ||
+    (hospital.availability?.icuBeds ?? 0) > 0 ||
+    false,
   traumaCare:
     hospital.traumaCenter ||
     hospital.facilities?.traumaCare ||
@@ -38,8 +43,58 @@ const getHospitalFacilities = (hospital) => ({
     hospital.facilities?.bloodBank ||
     false,
   oxygen: hospital.oxygenAvailable || false,
-  ventilator: hospital.facilities?.ventilator || false
+  ventilator:
+    hospital.facilities?.ventilator ||
+    (hospital.availability?.ventilators ?? 0) > 0 ||
+    false
 });
+
+const normalizeHospitalDoc = (hospital) => {
+  const document = typeof hospital.toObject === "function" ? hospital.toObject() : hospital;
+  const lat = document.location?.latitude ?? document.location?.lat;
+  const lng = document.location?.longitude ?? document.location?.lng;
+  const address = document.address || document.location?.address || "";
+  const city = document.city || document.location?.city || "Bengaluru";
+  const facilities = getHospitalFacilities(document);
+  const icuAvailable = document.icuBeds?.available ?? document.availability?.icuBeds ?? 0;
+  const generalAvailable = document.generalBeds?.available ?? document.availability?.traumaBeds ?? 0;
+
+  return {
+    ...document,
+    address,
+    city,
+    latitude: lat,
+    longitude: lng,
+    location: {
+      ...(document.location || {}),
+      address,
+      city,
+      lat,
+      lng,
+      latitude: lat,
+      longitude: lng
+    },
+    icuBeds: {
+      total: document.icuBeds?.total ?? Math.max(icuAvailable, 20),
+      available: icuAvailable
+    },
+    generalBeds: {
+      total: document.generalBeds?.total ?? Math.max(generalAvailable, 60),
+      available: generalAvailable
+    },
+    facilities: {
+      ...(document.facilities || {}),
+      ...facilities
+    },
+    availability: {
+      emergency: facilities.emergency,
+      icuBeds: icuAvailable,
+      ventilators: document.availability?.ventilators ?? (facilities.ventilator ? 4 : 0),
+      traumaBeds: document.availability?.traumaBeds ?? generalAvailable
+    },
+    isAvailable: document.status !== "Offline" && document.status !== "Full" && document.isAvailable !== false
+  };
+};
 
 const OVERPASS_ENDPOINTS = [
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
@@ -259,9 +314,9 @@ router.get("/nearby", async (req, res) => {
 
     let nearby = hospitals
       .map((hospital) => {
-        const document = hospital.toObject();
-        const hospitalLat = document.location?.latitude;
-        const hospitalLng = document.location?.longitude;
+        const document = normalizeHospitalDoc(hospital);
+        const hospitalLat = document.latitude;
+        const hospitalLng = document.longitude;
 
         if (
           !Number.isFinite(hospitalLat) ||
@@ -533,7 +588,9 @@ router.get("/", async (req, res) => {
       const conditions = [
         { name: regex },
         { address: regex },
-        { city: regex }
+        { city: regex },
+        { "location.address": regex },
+        { "location.city": regex }
       ];
 
       if (facilityTerms.includes("emergency")) {
@@ -543,7 +600,10 @@ router.get("/", async (req, res) => {
         );
       }
       if (facilityTerms.includes("icu")) {
-        conditions.push({ "facilities.icu": true });
+        conditions.push(
+          { "facilities.icu": true },
+          { "icuBeds.available": { $gt: 0 } }
+        );
       }
       if (facilityTerms.includes("trauma")) {
         conditions.push(
@@ -571,11 +631,12 @@ router.get("/", async (req, res) => {
     }
 
     const hospitals = await Hospital.find(query).sort({ rating: -1 });
+    const normalizedHospitals = hospitals.map(normalizeHospitalDoc);
 
     res.json({
       success: true,
-      count: hospitals.length,
-      hospitals
+      count: normalizedHospitals.length,
+      hospitals: normalizedHospitals
     });
 
   } catch (error) {
@@ -602,7 +663,7 @@ router.get("/:id", async (req, res) => {
 
     res.json({
       success: true,
-      hospital
+      hospital: normalizeHospitalDoc(hospital)
     });
 
   } catch (error) {
@@ -626,10 +687,11 @@ router.get("/:id", async (req, res) => {
 router.post("/", async (req, res) => {
   try {
     const hospital = await Hospital.create(req.body);
+    nearbySearchCache.clear();
 
     res.status(201).json({
       success: true,
-      hospital
+      hospital: normalizeHospitalDoc(hospital)
     });
 
   } catch (error) {
@@ -645,15 +707,7 @@ router.post("/", async (req, res) => {
 // UPDATE HOSPITAL AVAILABILITY
 router.patch("/:id/availability", async (req, res) => {
   try {
-    const hospital = await Hospital.findByIdAndUpdate(
-      req.params.id,
-      {
-        availability: req.body.availability
-      },
-      {
-        new: true
-      }
-    );
+    const hospital = await Hospital.findById(req.params.id);
 
     if (!hospital) {
       return res.status(404).json({
@@ -662,9 +716,38 @@ router.patch("/:id/availability", async (req, res) => {
       });
     }
 
+    const incoming = req.body.availability || req.body || {};
+    if (incoming.emergency !== undefined) {
+      hospital.availability.emergency = Boolean(incoming.emergency);
+    }
+    if (incoming.icuBeds !== undefined) {
+      hospital.availability.icuBeds = Math.max(0, Number(incoming.icuBeds) || 0);
+    }
+    if (incoming.ventilators !== undefined) {
+      hospital.availability.ventilators = Math.max(0, Number(incoming.ventilators) || 0);
+    }
+    if (incoming.traumaBeds !== undefined) {
+      hospital.availability.traumaBeds = Math.max(0, Number(incoming.traumaBeds) || 0);
+    }
+
+    await hospital.save();
+    nearbySearchCache.clear();
+
+    if (req.io) {
+      req.io.emit("hospital_beds_updated", {
+        hospitalId: hospital._id,
+        name: hospital.name,
+        icuBeds: hospital.icuBeds,
+        generalBeds: hospital.generalBeds,
+        availability: hospital.availability,
+        status: hospital.status,
+        updatedAt: new Date().toISOString()
+      });
+    }
+
     res.json({
       success: true,
-      hospital
+      hospital: normalizeHospitalDoc(hospital)
     });
 
   } catch (error) {
@@ -675,5 +758,9 @@ router.patch("/:id/availability", async (req, res) => {
     });
   }
 });
+
+router.clearNearbyCache = () => {
+  nearbySearchCache.clear();
+};
 
 module.exports = router;

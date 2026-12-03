@@ -1,21 +1,76 @@
-import React, { useState, useEffect } from "react";
+import { io } from "socket.io-client";
+import React, { useState, useEffect, useCallback } from "react";
 import {
   ShieldAlert,
-  AlertTriangle,
   Truck,
   Hospital,
-  Activity,
   MapPin,
   RefreshCw,
   Flame,
-  CheckCircle,
-  Clock,
   Sparkles,
-  Phone,
   Filter,
-  Eye,
   Radio
 } from "lucide-react";
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000";
+
+const INITIAL_HEATMAP_POINTS = [
+  {
+    id: "e1",
+    lat: 12.9754,
+    lng: 77.6067,
+    weight: 3,
+    severity: "Severe",
+    incidentType: "Road Accident",
+    status: "en_route",
+    address: "MG Road Junction, Bengaluru",
+    createdAt: "2026-12-03T10:00:00.000Z"
+  },
+  {
+    id: "e2",
+    lat: 12.9719,
+    lng: 77.6412,
+    weight: 3,
+    severity: "Severe",
+    incidentType: "Cardiac Emergency",
+    status: "assigned",
+    address: "Indiranagar 100ft Road, Bengaluru",
+    createdAt: "2026-12-03T09:00:00.000Z"
+  },
+  {
+    id: "e3",
+    lat: 12.9172,
+    lng: 77.6228,
+    weight: 2,
+    severity: "Moderate",
+    incidentType: "Road Accident",
+    status: "pending",
+    address: "Silk Board Flyover, Bengaluru",
+    createdAt: "2026-12-03T08:00:00.000Z"
+  },
+  {
+    id: "e4",
+    lat: 12.9304,
+    lng: 77.5838,
+    weight: 2,
+    severity: "Moderate",
+    incidentType: "Fall / Fracture",
+    status: "resolved",
+    address: "Jayanagar 4th Block, Bengaluru",
+    createdAt: "2026-12-02T14:00:00.000Z"
+  },
+  {
+    id: "e5",
+    lat: 13.0358,
+    lng: 77.597,
+    weight: 3,
+    severity: "Severe",
+    incidentType: "Road Accident",
+    status: "resolved",
+    address: "Hebbal Outer Ring Road, Bengaluru",
+    createdAt: "2026-12-01T16:00:00.000Z"
+  }
+];
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState({
@@ -27,73 +82,33 @@ export default function AdminDashboard() {
     totalAvailableGeneral: 367
   });
 
-  const [heatmapPoints, setHeatmapPoints] = useState([
-    {
-      id: "e1",
-      lat: 12.9754,
-      lng: 77.6067,
-      weight: 3,
-      severity: "Severe",
-      incidentType: "Road Accident",
-      status: "en_route",
-      address: "MG Road Junction, Bengaluru",
-      createdAt: new Date().toISOString()
-    },
-    {
-      id: "e2",
-      lat: 12.9719,
-      lng: 77.6412,
-      weight: 3,
-      severity: "Severe",
-      incidentType: "Cardiac Emergency",
-      status: "assigned",
-      address: "Indiranagar 100ft Road, Bengaluru",
-      createdAt: new Date(Date.now() - 3600000).toISOString()
-    },
-    {
-      id: "e3",
-      lat: 12.9172,
-      lng: 77.6228,
-      weight: 2,
-      severity: "Moderate",
-      status: "pending",
-      address: "Silk Board Flyover, Bengaluru",
-      createdAt: new Date(Date.now() - 7200000).toISOString()
-    },
-    {
-      id: "e4",
-      lat: 12.9304,
-      lng: 77.5838,
-      weight: 2,
-      severity: "Moderate",
-      status: "resolved",
-      address: "Jayanagar 4th Block, Bengaluru",
-      createdAt: new Date(Date.now() - 86400000).toISOString()
-    },
-    {
-      id: "e5",
-      lat: 13.0358,
-      lng: 77.597,
-      weight: 3,
-      severity: "Severe",
-      status: "resolved",
-      address: "Hebbal Outer Ring Road, Bengaluru",
-      createdAt: new Date(Date.now() - 172800000).toISOString()
-    }
-  ]);
-
-  const [emergencies, setEmergencies] = useState([]);
+  const [heatmapPoints, setHeatmapPoints] = useState(INITIAL_HEATMAP_POINTS);
   const [selectedPoint, setSelectedPoint] = useState(null);
   const [filterSeverity, setFilterSeverity] = useState("all");
   const [loading, setLoading] = useState(false);
   const [feedbackMsg, setFeedbackMsg] = useState("");
   const [mapMode, setMapMode] = useState("heatmap"); // "heatmap" or "pins"
 
+  const getAuthHeaders = (includeJson = false) => {
+    const token = localStorage.getItem("smartrescue_token");
+    const headers = {};
+    if (includeJson) headers["Content-Type"] = "application/json";
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return headers;
+  };
+
   // Fetch admin stats & heatmap data
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const statsRes = await fetch("http://localhost:5000/api/admin/stats");
+      const authHeaders = getAuthHeaders();
+      const statsRes = await fetch(`${API_BASE_URL}/api/admin/stats`, {
+        headers: authHeaders
+      });
+      if (statsRes.status === 401 || statsRes.status === 403) {
+        setFeedbackMsg("Sign in as an Admin account to load live control room data.");
+        return;
+      }
       if (statsRes.ok) {
         const statsData = await statsRes.json();
         if (statsData.success) {
@@ -101,47 +116,72 @@ export default function AdminDashboard() {
         }
       }
 
-      const heatRes = await fetch("http://localhost:5000/api/admin/heatmap");
+      const heatRes = await fetch(`${API_BASE_URL}/api/admin/heatmap`, {
+        headers: authHeaders
+      });
       if (heatRes.ok) {
         const heatData = await heatRes.json();
         if (heatData.success && heatData.points.length > 0) {
           setHeatmapPoints(heatData.points);
         }
       }
-
-      const emgRes = await fetch("http://localhost:5000/api/admin/emergencies");
-      if (emgRes.ok) {
-        const emgData = await emgRes.json();
-        if (emgData.success && emgData.emergencies.length > 0) {
-          setEmergencies(emgData.emergencies);
-        }
-      }
     } catch (err) {
-      console.log("Using local offline admin metrics.");
+      console.log("Using local offline admin metrics.", err.message);
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
   useEffect(() => {
     fetchData();
-  }, []);
+
+    const socket = io(API_BASE_URL);
+
+    socket.on("connect", () => {
+      socket.emit("join_room", {
+        room: "admin_room",
+        role: "admin",
+        userName: "Admin Control Room"
+      });
+    });
+
+    const handleLiveUpdate = () => {
+      fetchData();
+    };
+
+    socket.on("new_sos_alert", handleLiveUpdate);
+    socket.on("global_emergency_alert", handleLiveUpdate);
+    socket.on("emergency_status_updated", handleLiveUpdate);
+    socket.on("ambulance_location_updated", handleLiveUpdate);
+
+    return () => {
+      socket.off("new_sos_alert", handleLiveUpdate);
+      socket.off("global_emergency_alert", handleLiveUpdate);
+      socket.off("emergency_status_updated", handleLiveUpdate);
+      socket.off("ambulance_location_updated", handleLiveUpdate);
+      socket.disconnect();
+    };
+  }, [fetchData]);
+
 
   // Seed demo data for presentation
   const handleSeedDemo = async () => {
     setLoading(true);
     try {
-      const res = await fetch("http://localhost:5000/api/admin/seed", {
-        method: "POST"
+      const res = await fetch(`${API_BASE_URL}/api/admin/seed`, {
+        method: "POST",
+        headers: getAuthHeaders()
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         setFeedbackMsg("✅ Live presentation demo data initialized successfully!");
         fetchData();
+      } else if (res.status === 401 || res.status === 403) {
+        setFeedbackMsg(data.message || "Admin login required to seed live demo data.");
       } else {
-        setFeedbackMsg("Demo seed completed (local mode).");
+        setFeedbackMsg(data.message || "Demo seed completed (local mode).");
       }
-    } catch (err) {
+    } catch {
       setFeedbackMsg("Server offline. Using pre-loaded demo records.");
     } finally {
       setLoading(false);
@@ -152,17 +192,20 @@ export default function AdminDashboard() {
   // Update status of an emergency
   const handleUpdateStatus = async (id, newStatus) => {
     try {
-      const res = await fetch(`http://localhost:5000/api/admin/emergencies/${id}/status`, {
+      const res = await fetch(`${API_BASE_URL}/api/admin/emergencies/${id}/status`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: getAuthHeaders(true),
         body: JSON.stringify({ status: newStatus })
       });
       if (res.ok) {
         fetchData();
+      } else if (res.status === 401 || res.status === 403) {
+        const errData = await res.json().catch(() => ({}));
+        setFeedbackMsg(errData.message || "Admin login required to update status.");
       }
-    } catch (err) {
+    } catch {
       // Local fallback
-      setEmergencies((prev) =>
+      setHeatmapPoints((prev) =>
         prev.map((e) => (e._id === id || e.id === id ? { ...e, status: newStatus } : e))
       );
     }
@@ -171,7 +214,10 @@ export default function AdminDashboard() {
   // Filtered heatmap points
   const visiblePoints = heatmapPoints.filter((pt) => {
     if (filterSeverity === "all") return true;
-    return pt.severity.toLowerCase() === filterSeverity.toLowerCase();
+    const sev = (pt.severity || "").toLowerCase();
+    if (filterSeverity === "severe") return sev === "severe" || sev === "critical";
+    if (filterSeverity === "moderate") return sev === "moderate" || sev === "high" || sev === "minor";
+    return sev === filterSeverity.toLowerCase();
   });
 
   return (
@@ -325,7 +371,7 @@ export default function AdminDashboard() {
               Math.min(88, ((pt.lng - minLng) / (maxLng - minLng)) * 100)
             );
 
-            const isSevere = pt.severity === "Severe";
+            const isSevere = pt.severity === "Severe" || pt.severity === "Critical";
 
             return (
               <div

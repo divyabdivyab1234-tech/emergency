@@ -29,6 +29,10 @@ const userSchema = new mongoose.Schema(
       trim: true,
       default: ""
     },
+    age: {
+      type: Number,
+      default: null
+    },
     // Emergency Medical Info (For quick retrieval when SOS is triggered)
     bloodGroup: {
       type: String,
@@ -38,6 +42,10 @@ const userSchema = new mongoose.Schema(
     allergies: {
       type: String,
       default: "None reported"
+    },
+    medicalConditions: {
+      type: String,
+      default: ""
     },
     familyPhone: {
       type: String,

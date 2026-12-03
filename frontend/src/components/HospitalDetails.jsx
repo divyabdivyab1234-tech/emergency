@@ -22,15 +22,18 @@ function HospitalDetails({
     return null;
   }
 
+  const displayAddress = hospital.address || hospital.location?.address || "Bengaluru";
+  const displayCity = hospital.city || hospital.location?.city || "";
+
   const openMaps = () => {
     const latitude =
-      hospital.latitude ?? hospital.location?.latitude;
+      hospital.latitude ?? hospital.location?.latitude ?? hospital.location?.lat;
     const longitude =
-      hospital.longitude ?? hospital.location?.longitude;
+      hospital.longitude ?? hospital.location?.longitude ?? hospital.location?.lng;
     const destination = latitude != null && longitude != null
       ? `${latitude},${longitude}`
       : encodeURIComponent(
-          `${hospital.name}, ${hospital.address}, ${hospital.city}`
+          `${hospital.name}, ${displayAddress}, ${displayCity}`
         );
 
     const origin =
@@ -58,7 +61,12 @@ function HospitalDetails({
   const icuAvailable =
     hospital.source === "openstreetmap"
       ? hospital.icu
-      : Boolean(hospital.facilities?.icu || hospital.icu);
+      : Boolean(
+          hospital.facilities?.icu ||
+          hospital.icu ||
+          (hospital.icuBeds?.available ?? 0) > 0 ||
+          (hospital.availability?.icuBeds ?? 0) > 0
+        );
   const traumaAvailable =
     hospital.source === "openstreetmap"
       ? hospital.traumaCare
@@ -80,9 +88,9 @@ function HospitalDetails({
       ? hospital.ambulance
       : Boolean(hospital.ambulanceAvailable || hospital.ambulance);
   const latitude =
-    hospital.latitude ?? hospital.location?.latitude;
+    hospital.latitude ?? hospital.location?.latitude ?? hospital.location?.lat;
   const longitude =
-    hospital.longitude ?? hospital.location?.longitude;
+    hospital.longitude ?? hospital.location?.longitude ?? hospital.location?.lng;
   const hasCoordinates =
     typeof latitude === "number" &&
     typeof longitude === "number";
@@ -122,7 +130,7 @@ function HospitalDetails({
               <MapPin size={16} />
 
               <span>
-                {hospital.address}, {hospital.city}
+                {displayAddress}{displayCity ? `, ${displayCity}` : ""}
               </span>
             </div>
           </div>
@@ -317,7 +325,7 @@ function HospitalDetails({
             </span>
 
             <strong>
-              {hospital.availability?.icuBeds ?? 0}
+              {hospital.availability?.icuBeds ?? hospital.icuBeds?.available ?? 0}
             </strong>
           </div>
 
@@ -339,11 +347,11 @@ function HospitalDetails({
             <Activity size={22} />
 
             <span>
-              Trauma Beds
+              Trauma / Gen Beds
             </span>
 
             <strong>
-              {hospital.availability?.traumaBeds ?? 0}
+              {hospital.availability?.traumaBeds ?? hospital.generalBeds?.available ?? 0}
             </strong>
           </div>
 
@@ -372,7 +380,7 @@ function HospitalDetails({
             <MapPin size={20} />
 
             <span>
-              {hospital.address}, {hospital.city}
+              {displayAddress}{displayCity ? `, ${displayCity}` : ""}
             </span>
           </div>
 

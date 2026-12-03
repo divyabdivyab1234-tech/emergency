@@ -7,10 +7,12 @@ import {
   CheckCircle,
 } from "lucide-react";
 import { geocodeLocation } from "../services/hospitalService";
-import { createEmergencyReport } from "../services/emergencyService";
+import { submitEmergencyReport } from "../services/emergencyService";
 
 function ReportEmergency({
   setNotification,
+  aiDraft,
+  onClearDraft,
   onLocationCaptured,
   onEmergencyGenerated,
 }) {
@@ -18,7 +20,7 @@ function ReportEmergency({
     useState("Road Accident");
 
   const [description, setDescription] =
-    useState("");
+    useState(() => aiDraft?.description || "");
 
   const [imageName, setImageName] =
     useState("");
@@ -28,7 +30,9 @@ function ReportEmergency({
   const [locationText, setLocationText] =
     useState("");
   const [severity, setSeverity] =
-    useState("Severe");
+    useState(() => aiDraft?.severity || "Severe");
+  const [submitting, setSubmitting] =
+    useState(false);
 
   const [submitted, setSubmitted] =
     useState(false);
@@ -96,27 +100,34 @@ function ReportEmergency({
       return;
     }
 
+    setSubmitting(true);
     let report;
     try {
-      report = createEmergencyReport({
+      report = await submitEmergencyReport({
         incidentType,
         description,
         severity,
+        photoUrl: imageName,
         locationText: locationText.trim(),
         latitude: reportLocation.latitude,
         longitude: reportLocation.longitude,
       });
     } catch (error) {
+      setSubmitting(false);
       setNotification(error.message);
       return;
     }
 
+    setSubmitting(false);
     setGeneratedReport(report);
     setSubmitted(true);
+    onClearDraft?.();
     onLocationCaptured?.(reportLocation);
     onEmergencyGenerated?.(report);
     setNotification(
-      "Emergency report generated. Finding nearby hospitals."
+      report.persisted
+        ? "Emergency report saved & responders alerted. Finding nearby hospitals."
+        : "Emergency report generated. Finding nearby hospitals."
     );
   };
 
@@ -323,10 +334,11 @@ function ReportEmergency({
         <button
           type="submit"
           className="primary-button"
+          disabled={submitting}
         >
           <Send size={19} />
 
-          Submit Emergency Report
+          {submitting ? "Submitting Report..." : "Submit Emergency Report"}
         </button>
 
       </form>

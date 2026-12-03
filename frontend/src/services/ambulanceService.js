@@ -16,6 +16,35 @@ export const createAmbulanceRequest = async (payload) => {
   return data;
 };
 
+export const getAmbulanceRequests = async (params = {}) => {
+  const query = new URLSearchParams();
+  if (params.status) query.set("status", params.status);
+  if (params.hospitalId) query.set("hospitalId", params.hospitalId);
+  const qs = query.toString() ? `?${query.toString()}` : "";
+  const response = await fetch(`${API_BASE_URL}/api/ambulance/requests${qs}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.message || "Failed to load ambulance requests");
+  }
+  return data;
+};
+
+export const acceptAmbulanceRequest = async (requestId, payload = {}) => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/ambulance/requests/${encodeURIComponent(requestId)}/accept`,
+    {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload)
+    }
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    throw new Error(data.message || "Failed to accept ambulance request");
+  }
+  return data;
+};
+
 export const getCurrentAmbulanceRequest = async (reportId) => {
   const query = reportId ? `?reportId=${encodeURIComponent(reportId)}` : "";
   const response = await fetch(`${API_BASE_URL}/api/ambulance/current${query}`);

@@ -25,7 +25,7 @@ import HospitalDashboard from "./components/HospitalDashboard";
 import Hospitals from "./components/Hospitals";
 import MedicalProfile from "./components/MedicalProfile";
 import ReportEmergency from "./components/ReportEmergency";
-import { createEmergencyReport, getCurrentLocation } from "./services/emergencyService";
+import { getCurrentLocation, submitEmergencyReport } from "./services/emergencyService";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000";
 
@@ -69,6 +69,7 @@ function App() {
     }
   });
   const [selectedHospital, setSelectedHospital] = useState(null);
+  const [aiDraft, setAiDraft] = useState(null);
   const sosInProgressRef = useRef(false);
 
   useEffect(() => {
@@ -157,7 +158,7 @@ function App() {
 
     try {
       const location = await getCurrentLocation();
-      const report = createEmergencyReport({
+      const report = await submitEmergencyReport({
         incidentType: "Emergency SOS",
         description: "Emergency SOS activated",
         severity: "Severe",
@@ -173,7 +174,9 @@ function App() {
         longitude: report.longitude
       });
       navigate("hospitals");
-      setNotification(`Emergency report ${report.reportId} created. Find a nearby hospital.`);
+      setNotification(
+        `Emergency report ${report.reportId} ${report.persisted ? "broadcast to responders" : "created"}. Find a nearby hospital.`
+      );
     } catch (error) {
       let message = "Unable to activate Emergency SOS. Please try again.";
       if (error.code === 1) {
@@ -216,8 +219,8 @@ function App() {
       return;
     }
 
-    const latitude = hospital.latitude ?? hospital.location?.latitude;
-    const longitude = hospital.longitude ?? hospital.location?.longitude;
+    const latitude = hospital.latitude ?? hospital.location?.latitude ?? hospital.location?.lat;
+    const longitude = hospital.longitude ?? hospital.location?.longitude ?? hospital.location?.lng;
     if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
       setNotification("This hospital does not have valid map coordinates.");
       return;
@@ -239,6 +242,8 @@ function App() {
         return (
           <ReportEmergency
             setNotification={setNotification}
+            aiDraft={aiDraft}
+            onClearDraft={() => setAiDraft(null)}
             onLocationCaptured={setAccidentLocation}
             onEmergencyGenerated={(report) => {
               setSelectedEmergency(report);
@@ -265,15 +270,30 @@ function App() {
         return (
           <AmbulanceTracking
             setNotification={setNotification}
+            currentUser={currentUser}
             selectedHospital={selectedHospital}
             selectedEmergency={selectedEmergency}
             accidentLocation={accidentLocation}
           />
         );
       case "profile":
-        return <MedicalProfile setNotification={setNotification} />;
+        return (
+          <MedicalProfile
+            setNotification={setNotification}
+            currentUser={currentUser}
+            onUserUpdated={(updatedUser) => setCurrentUser(updatedUser)}
+          />
+        );
       case "ai":
-        return <AIAssessment setNotification={setNotification} />;
+        return (
+          <AIAssessment
+            setNotification={setNotification}
+            onReportFromAI={(draft) => {
+              setAiDraft(draft);
+              navigate("report");
+            }}
+          />
+        );
       default:
         return (
           <Dashboard

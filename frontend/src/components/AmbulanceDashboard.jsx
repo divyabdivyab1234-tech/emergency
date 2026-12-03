@@ -17,6 +17,7 @@ import {
   Gauge
 } from "lucide-react";
 import DispatchChat from "./DispatchChat";
+import { acceptAmbulanceRequest, getAmbulanceRequests } from "../services/ambulanceService";
 import {
   calculateDistanceKm,
   createResponderSocket,
@@ -73,6 +74,7 @@ export default function AmbulanceDashboard({ currentUser }) {
   const [selectedAmbulanceId, setSelectedAmbulanceId] = useState("");
   const [emergencies, setEmergencies] = useState([]);
   const [hospitals, setHospitals] = useState([]);
+  const [ambulanceRequests, setAmbulanceRequests] = useState([]);
   const [selectedEmergencyId, setSelectedEmergencyId] = useState("");
 
   const [tripStatus, setTripStatus] = useState("Available");
@@ -127,11 +129,34 @@ export default function AmbulanceDashboard({ currentUser }) {
     return emergencies[0] || null;
   }, [emergencies, gps, selectedAmbulance, selectedEmergencyId]);
 
+  const activeRequest = useMemo(() => {
+    return (
+      ambulanceRequests.find(
+        (r) =>
+          r.status !== "COMPLETED" &&
+          ((activeEmergency?.id && String(r.emergencyId) === String(activeEmergency.id)) ||
+            (selectedAmbulance?.vehicleNumber &&
+              (r.ambulanceId === selectedAmbulance.vehicleNumber ||
+                r.vehicleNumber === selectedAmbulance.vehicleNumber)))
+      ) || null
+    );
+  }, [activeEmergency?.id, ambulanceRequests, selectedAmbulance?.vehicleNumber]);
+
   const targetHospital = useMemo(() => {
     if (activeEmergency?.assignedHospital?.name) return activeEmergency.assignedHospital;
+    if (activeRequest?.hospitalName) {
+      return {
+        name: activeRequest.hospitalName,
+        location: {
+          address: activeRequest.hospitalName,
+          lat: activeRequest.hospitalLatitude,
+          lng: activeRequest.hospitalLongitude
+        }
+      };
+    }
     if (selectedAmbulance?.hospital?.name) return selectedAmbulance.hospital;
     return hospitals[0] || null;
-  }, [activeEmergency, hospitals, selectedAmbulance]);
+  }, [activeEmergency, activeRequest, hospitals, selectedAmbulance]);
 
   const showFeedback = (type, text) => {
     setFeedback({ type, text });
@@ -143,16 +168,18 @@ export default function AmbulanceDashboard({ currentUser }) {
   const loadFleetData = useCallback(async () => {
     setLoading(true);
     try {
-      const [ambRes, emgRes, hospRes] = await Promise.all([
+      const [ambRes, emgRes, hospRes, reqRes] = await Promise.all([
         responderFetch("/api/responder/ambulances"),
         responderFetch("/api/responder/emergencies"),
-        responderFetch("/api/responder/hospitals")
+        responderFetch("/api/responder/hospitals"),
+        getAmbulanceRequests().catch(() => ({ requests: [] }))
       ]);
 
       const fetchedAmbulances = ambRes.ambulances || [];
       const fetchedHospitals = hospRes.hospitals || [];
       setAmbulances(fetchedAmbulances);
       setHospitals(fetchedHospitals);
+      setAmbulanceRequests(reqRes.requests || []);
 
       let chosen = fetchedAmbulances.find((a) => a._id === selectedAmbulanceId);
       if (!chosen && fetchedAmbulances.length > 0) {
@@ -251,12 +278,32 @@ export default function AmbulanceDashboard({ currentUser }) {
 
     socket.on("new_sos_alert", handleNewAlert);
     socket.on("emergency_status_updated", handleStatusUpdated);
+    const handleRequestCreated = (reqDoc) => {
+      if (!reqDoc?.requestId) return;
+      setAmbulanceRequests((prev) =>
+        prev.some((r) => r.requestId === reqDoc.requestId) ? prev : [reqDoc, ...prev]
+      );
+      showFeedback("alert", `New witness request ${reqDoc.requestId} (${reqDoc.hospitalName || "ER"})`);
+    };
+    const handleRequestUpdated = (reqDoc) => {
+      if (!reqDoc?.requestId) return;
+      setAmbulanceRequests((prev) => {
+        const exists = prev.some((r) => r.requestId === reqDoc.requestId);
+        return exists
+          ? prev.map((r) => (r.requestId === reqDoc.requestId ? reqDoc : r))
+          : [reqDoc, ...prev];
+      });
+    };
+    socket.on("ambulance:request:created", handleRequestCreated);
+    socket.on("ambulance:request:updated", handleRequestUpdated);
 
     return () => {
       socket.off("connect", joinRooms);
       socket.off("disconnect");
       socket.off("new_sos_alert", handleNewAlert);
       socket.off("emergency_status_updated", handleStatusUpdated);
+      socket.off("ambulance:request:created", handleRequestCreated);
+      socket.off("ambulance:request:updated", handleRequestUpdated);
       socket.disconnect();
     };
   }, []);
@@ -285,6 +332,7 @@ export default function AmbulanceDashboard({ currentUser }) {
       if (socketRef.current) {
         socketRef.current.emit("update_location", {
           emergencyId: activeEmergency?.id || null,
+          requestId: activeRequest?.requestId || null,
           ambulanceId: selectedAmbulance?._id || "demo_ambulance",
           vehicleNumber: selectedAmbulance?.vehicleNumber || "KA-01-EM-1081",
           lat: nextLat,
@@ -312,7 +360,13 @@ export default function AmbulanceDashboard({ currentUser }) {
         }
       }
     },
-    [activeEmergency?.id, selectedAmbulance?._id, selectedAmbulance?.vehicleNumber, tripStatus]
+    [
+      activeEmergency?.id,
+      activeRequest?.requestId,
+      selectedAmbulance?._id,
+      selectedAmbulance?.vehicleNumber,
+      tripStatus
+    ]
   );
 
   useEffect(() => {
@@ -465,6 +519,23 @@ export default function AmbulanceDashboard({ currentUser }) {
     }
   };
 
+  const handleAcceptDispatchRequest = async (reqDoc) => {
+    try {
+      const res = await acceptAmbulanceRequest(reqDoc.requestId, {
+        ambulanceId: selectedAmbulance?._id || selectedAmbulance?.vehicleNumber,
+        status: "EN_ROUTE"
+      });
+      setTripStatus("En Route");
+      if (res.request?.emergencyId) {
+        setSelectedEmergencyId(String(res.request.emergencyId));
+      }
+      await loadFleetData();
+      showFeedback("success", `Accepted dispatch ${reqDoc.requestId} — En Route!`);
+    } catch (err) {
+      showFeedback("error", err.message || "Could not accept dispatch request.");
+    }
+  };
+
   const distanceToSceneKm = activeEmergency
     ? calculateDistanceKm(
         gps.lat,
@@ -546,6 +617,41 @@ export default function AmbulanceDashboard({ currentUser }) {
       )}
 
       {/* Active Dispatch Summary + Live GPS Streaming Controls */}
+      {ambulanceRequests.some((r) => r.status === "REQUESTED") && (
+        <section className="content-card">
+          <div className="card-heading">
+            <div>
+              <span className="eyebrow">WITNESS AMBULANCE REQUESTS</span>
+              <h3>Pending Dispatch Queue</h3>
+            </div>
+          </div>
+          <div className="pending-requests-strip">
+            {ambulanceRequests
+              .filter((r) => r.status === "REQUESTED")
+              .map((reqDoc) => (
+                <div key={reqDoc.requestId} className="pending-request-row">
+                  <div>
+                    <strong>
+                      Request {reqDoc.requestId} → {reqDoc.hospitalName || "Selected Hospital"}
+                    </strong>
+                    <small>
+                      Report {reqDoc.reportId} · Pickup ({reqDoc.accidentLatitude.toFixed(4)},{" "}
+                      {reqDoc.accidentLongitude.toFixed(4)})
+                    </small>
+                  </div>
+                  <button
+                    type="button"
+                    className="primary-button"
+                    onClick={() => handleAcceptDispatchRequest(reqDoc)}
+                  >
+                    Accept & Go En Route
+                  </button>
+                </div>
+              ))}
+          </div>
+        </section>
+      )}
+
       <section className="ambulance-top-grid">
         <div className="content-card dispatch-brief-card">
           <div className="card-heading">

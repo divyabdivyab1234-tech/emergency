@@ -140,10 +140,12 @@ export default function DispatchChat({
                   <strong>{msg.sender}</strong>
                   <span className="role-chip">{msg.senderRole}</span>
                   <time>
-                    {new Date(msg.timestamp || Date.now()).toLocaleTimeString([], {
-                      hour: "2-digit",
-                      minute: "2-digit"
-                    })}
+                    {msg.timestamp
+                      ? new Date(msg.timestamp).toLocaleTimeString([], {
+                          hour: "2-digit",
+                          minute: "2-digit"
+                        })
+                      : ""}
                   </time>
                 </div>
                 <p>{msg.text}</p>
