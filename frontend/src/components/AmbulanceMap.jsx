@@ -58,16 +58,20 @@ function AmbulanceMap({ request, ambulanceLocation }) {
     latitude: request.accidentLatitude,
     longitude: request.accidentLongitude,
   };
-  const hospital = {
-    latitude: request.hospitalLatitude,
-    longitude: request.hospitalLongitude,
-  };
+  const hospital =
+    Number.isFinite(request.hospitalLatitude) &&
+    Number.isFinite(request.hospitalLongitude)
+      ? {
+          latitude: request.hospitalLatitude,
+          longitude: request.hospitalLongitude,
+        }
+      : null;
   const ambulance = ambulanceLocation
     ? {
         latitude: ambulanceLocation.latitude,
         longitude: ambulanceLocation.longitude,
       }
-    : accident;
+    : null;
 
   return (
     <MapContainer
@@ -89,9 +93,11 @@ function AmbulanceMap({ request, ambulanceLocation }) {
       <Marker position={[accident.latitude, accident.longitude]} icon={accidentIcon}>
         <Popup>Emergency / accident location</Popup>
       </Marker>
-      <Marker position={[hospital.latitude, hospital.longitude]} icon={hospitalIcon}>
-        <Popup>{request.hospitalName || "Destination hospital"}</Popup>
-      </Marker>
+      {hospital && (
+        <Marker position={[hospital.latitude, hospital.longitude]} icon={hospitalIcon}>
+          <Popup>{request.hospitalName || "Confirmed hospital"}</Popup>
+        </Marker>
+      )}
       {ambulanceLocation && (
         <Marker
           position={[ambulanceLocation.latitude, ambulanceLocation.longitude]}

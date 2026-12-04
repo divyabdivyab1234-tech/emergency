@@ -95,6 +95,19 @@ const emergencySchema = new mongoose.Schema(
       ],
       default: "not_requested"
     },
+    contactNotificationStatus: {
+      type: String,
+      enum: ["not_attempted", "not_provided", "not_configured", "submitted", "failed"],
+      default: "not_attempted"
+    },
+    contactNotificationAttemptedAt: {
+      type: Date,
+      default: null
+    },
+    contactNotificationError: {
+      type: String,
+      default: ""
+    },
     // Life cycle status of the emergency
     status: {
       type: String,

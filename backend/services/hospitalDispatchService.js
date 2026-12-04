@@ -77,6 +77,7 @@ const hospitalMeetsRequirements = (hospital, requirements, allowSample) => {
 
   const needsIcu = requirements.includes("ICU");
   const needsTrauma = requirements.includes("Trauma Care");
+  const needsBloodBank = requirements.includes("Blood Bank");
   const hasEmergency = hospital.facilities?.emergency === true || hospital.emergencyDepartment === true;
   const hasIcu =
     (hospital.icuBeds?.available || 0) > 0 &&
@@ -88,6 +89,7 @@ const hospitalMeetsRequirements = (hospital, requirements, allowSample) => {
     hasEmergency &&
     (needsIcu ? hasIcu : hasGeneralBed) &&
     (!needsTrauma || hasTrauma) &&
+    (!needsBloodBank || hospital.facilities?.bloodBank === true || hospital.bloodBank === true) &&
     (!requirements.includes("Ventilator") || hospital.facilities?.ventilator === true)
   );
 };

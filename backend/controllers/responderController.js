@@ -322,6 +322,9 @@ exports.respondToHospitalRequest = async (req, res) => {
       (!requiredFacilities.includes("Trauma Care") ||
         hospital.facilities?.traumaCare === true ||
         hospital.traumaCenter === true) &&
+      (!requiredFacilities.includes("Blood Bank") ||
+        hospital.facilities?.bloodBank === true ||
+        hospital.bloodBank === true) &&
       (!requiredFacilities.includes("Ventilator") || hospital.facilities?.ventilator === true);
     if (!stillSuitable) {
       await selectNextHospital(emergency, req.io, "unavailable");

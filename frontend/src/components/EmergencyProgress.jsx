@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { Ambulance, Clock, Hospital, MapPin, Radio, ShieldCheck } from "lucide-react";
 import { io } from "socket.io-client";
 import { getEmergency } from "../services/emergencyService";
+import AmbulanceMap from "./AmbulanceMap";
+import "./AmbulanceTracking.css";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000";
 
@@ -78,6 +80,20 @@ export default function EmergencyProgress({ emergency: initialEmergency }) {
         }));
       }
     });
+    socket.on("contact_notification_updated", (payload) => {
+      if (
+        payload?.reportId === initialEmergency?.reportId ||
+        String(payload?.emergencyId) === String(initialEmergency?._id || initialEmergency?.id)
+      ) {
+        setEmergency((previous) => ({
+          ...previous,
+          contactNotificationStatus:
+            payload.status || previous?.contactNotificationStatus,
+          contactNotificationError:
+            payload.error || previous?.contactNotificationError
+        }));
+      }
+    });
     socket.on("ambulance_location_updated", (payload) => {
       if (String(payload?.emergencyId) === String(initialEmergency?._id || initialEmergency?.id)) {
         setAmbulanceLocation(payload);
@@ -111,6 +127,34 @@ export default function EmergencyProgress({ emergency: initialEmergency }) {
     ? emergency.assignedHospital?.name || activeOffer?.hospitalName
     : activeOffer?.hospitalName;
   const location = emergency.location || {};
+  const ambulancePosition =
+    ambulanceLocation &&
+    Number.isFinite(Number(ambulanceLocation.lat)) &&
+    Number.isFinite(Number(ambulanceLocation.lng))
+      ? {
+          latitude: Number(ambulanceLocation.lat),
+          longitude: Number(ambulanceLocation.lng)
+        }
+      : emergency.assignedAmbulance?.currentLocation?.lat != null &&
+          emergency.assignedAmbulance?.currentLocation?.lng != null
+        ? {
+            latitude: emergency.assignedAmbulance.currentLocation.lat,
+            longitude: emergency.assignedAmbulance.currentLocation.lng
+          }
+        : null;
+  const hospitalLocation = confirmedHospital ? emergency.assignedHospital?.location : null;
+  const trackingRequest =
+    Number.isFinite(location.lat) && Number.isFinite(location.lng)
+      ? {
+          accidentLatitude: location.lat,
+          accidentLongitude: location.lng,
+          hospitalLatitude: hospitalLocation?.lat ?? hospitalLocation?.latitude,
+          hospitalLongitude: hospitalLocation?.lng ?? hospitalLocation?.longitude,
+          hospitalName: emergency.assignedHospital?.name,
+          ambulanceId: emergency.assignedAmbulance?.vehicleNumber,
+          status: emergency.status
+        }
+      : null;
 
   return (
     <section className="page-section">
@@ -156,6 +200,12 @@ export default function EmergencyProgress({ emergency: initialEmergency }) {
                 : " (distance-based estimate)"}
             </p>
           )}
+          {confirmedHospital && emergency.assignedHospital?.phone && (
+            <p>Hospital contact: {emergency.assignedHospital.phone}</p>
+          )}
+          {confirmedHospital && emergency.assignedHospital?.location?.address && (
+            <p>{emergency.assignedHospital.location.address}</p>
+          )}
         </article>
 
         <article className="content-card">
@@ -173,11 +223,17 @@ export default function EmergencyProgress({ emergency: initialEmergency }) {
           {emergency.estimatedArrivalMinutes != null && (
             <p><Clock size={15} /> ETA about {emergency.estimatedArrivalMinutes} min</p>
           )}
-          {ambulanceLocation && (
-            <p>Live ambulance position: {Number(ambulanceLocation.lat).toFixed(5)}, {Number(ambulanceLocation.lng).toFixed(5)}</p>
+          {ambulancePosition && (
+            <p>
+              Live ambulance position: {ambulancePosition.latitude.toFixed(5)},{" "}
+              {ambulancePosition.longitude.toFixed(5)}
+            </p>
           )}
-          {!ambulanceLocation && emergency.assignedAmbulance?.currentLocation && (
-            <p>Last position: {emergency.assignedAmbulance.currentLocation.lat}, {emergency.assignedAmbulance.currentLocation.lng}</p>
+          {emergency.assignedAmbulance && trackingRequest && (
+            <AmbulanceMap request={trackingRequest} ambulanceLocation={ambulancePosition} />
+          )}
+          {emergency.assignedAmbulance && !ambulancePosition && (
+            <p>Waiting for the ambulance to report its GPS position.</p>
           )}
         </article>
 
@@ -187,6 +243,21 @@ export default function EmergencyProgress({ emergency: initialEmergency }) {
           <p>{location.address || "GPS location captured"}</p>
           <p>{Number(location.lat).toFixed(6)}, {Number(location.lng).toFixed(6)}</p>
           <strong>Police status: {emergency.policeStatus || "Alert being sent"}</strong>
+          <p>
+            Emergency contact notification:{" "}
+            {{
+              not_attempted: "pending",
+              not_provided: "no contact number registered",
+              not_configured: "not sent — notification webhook is not configured",
+              submitted: "accepted by notification webhook",
+              failed: "failed"
+            }[emergency.contactNotificationStatus] ||
+              emergency.contactNotificationStatus ||
+              "pending"}
+          </p>
+          {emergency.contactNotificationError && (
+            <small>{emergency.contactNotificationError}</small>
+          )}
         </article>
 
         <article className="content-card">

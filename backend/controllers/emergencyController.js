@@ -6,6 +6,7 @@ const User = require("../models/User");
 const { analyzeEmergency } = require("../services/emergencyTriageService");
 const { offerRankedHospital } = require("../services/hospitalDispatchService");
 const { dispatchPoliceAlert } = require("../services/policeAutoDispatchService");
+const { notifyEmergencyContact } = require("../services/emergencyContactNotificationService");
 
 const validatePhotoData = (photoUrl) =>
   !photoUrl ||
@@ -195,6 +196,44 @@ exports.createEmergency = async (req, res) => {
         reportId: emergency.reportId,
         message: error.message
       });
+    }
+
+    try {
+      const contactNotification = await notifyEmergencyContact(emergency);
+      emergency.contactNotificationStatus = contactNotification.status;
+      emergency.contactNotificationAttemptedAt = new Date();
+      emergency.contactNotificationError = contactNotification.error;
+      await emergency.save();
+
+      if (contactNotification.status === "not_configured") {
+        dispatchWarnings.push(
+          "Emergency contact was not notified because no contact notification webhook is configured."
+        );
+      } else if (contactNotification.status === "not_provided") {
+        dispatchWarnings.push("No registered emergency contact is available to notify.");
+      } else if (contactNotification.status === "failed") {
+        dispatchWarnings.push("Emergency contact notification failed.");
+      }
+
+      req.io?.to(`emergency_${emergency._id}`).emit("contact_notification_updated", {
+        emergencyId: emergency._id.toString(),
+        reportId: emergency.reportId,
+        status: emergency.contactNotificationStatus,
+        error: emergency.contactNotificationError
+      });
+      req.io?.to(`report_${emergency.reportId}`).emit("contact_notification_updated", {
+        emergencyId: emergency._id.toString(),
+        reportId: emergency.reportId,
+        status: emergency.contactNotificationStatus,
+        error: emergency.contactNotificationError
+      });
+    } catch (error) {
+      console.error("Emergency contact notification failed:", error);
+      emergency.contactNotificationStatus = "failed";
+      emergency.contactNotificationAttemptedAt = new Date();
+      emergency.contactNotificationError = "Emergency contact notification could not be completed.";
+      await emergency.save();
+      dispatchWarnings.push("Emergency contact notification failed.");
     }
 
     dispatchPoliceAlert(emergency, req.io).catch((error) => {
