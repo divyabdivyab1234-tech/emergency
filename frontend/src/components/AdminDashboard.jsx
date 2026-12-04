@@ -135,7 +135,11 @@ export default function AdminDashboard() {
   useEffect(() => {
     fetchData();
 
-    const socket = io(API_BASE_URL);
+    const socket = io(API_BASE_URL, {
+      auth: {
+        token: localStorage.getItem("smartrescue_token")
+      }
+    });
 
     socket.on("connect", () => {
       socket.emit("join_room", {

@@ -1,24 +1,10 @@
 const express = require("express");
 const Hospital = require("../models/Hospital");
+const { haversineDistanceKm, validateLatLng } = require("../utils/geospatial");
+const { queryOverpass } = require("../services/overpassService");
+const { verifyToken, requireRole } = require("../middleware/authMiddleware");
 
 const router = express.Router();
-
-const toRadians = (value) => (value * Math.PI) / 180;
-
-const haversineDistanceKm = (lat1, lng1, lat2, lng2) => {
-  const earthRadiusKm = 6371;
-  const latDistance = toRadians(lat2 - lat1);
-  const lngDistance = toRadians(lng2 - lng1);
-
-  const a =
-    Math.sin(latDistance / 2) * Math.sin(latDistance / 2) +
-    Math.cos(toRadians(lat1)) *
-      Math.cos(toRadians(lat2)) *
-      Math.sin(lngDistance / 2) *
-      Math.sin(lngDistance / 2);
-
-  return earthRadiusKm * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-};
 
 const getHospitalFacilities = (hospital) => ({
   emergency:
@@ -96,11 +82,6 @@ const normalizeHospitalDoc = (hospital) => {
   };
 };
 
-const OVERPASS_ENDPOINTS = [
-  "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass-api.de/api/interpreter"
-];
 const nearbySearchCache = new Map();
 
 const fetchOverpassHospitals = async (lat, lng, radius) => {
@@ -114,47 +95,15 @@ const fetchOverpassHospitals = async (lat, lng, radius) => {
     `relation["healthcare"="hospital"](around:${radius * 1000},${lat},${lng});` +
     `);out center tags;`;
 
-  for (let index = 0; index < OVERPASS_ENDPOINTS.length; index += 1) {
-    const endpoint = OVERPASS_ENDPOINTS[index];
-    const timeoutMs = 20000 + (index * 10000);
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      console.log(`Overpass request: ${endpoint}`);
-      const response = await fetch(endpoint, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          "User-Agent": "SmartEmergencyResponse/1.0"
-        },
-        body: new URLSearchParams({ data: overpassQuery }).toString(),
-        signal: controller.signal
-      });
-
-      clearTimeout(timeoutId);
-
-      if (!response.ok) {
-        const body = await response.text();
-        console.error(
-          `Overpass request failed: endpoint=${endpoint} status=${response.status} body=${body.slice(0, 160)}`
-        );
-        continue;
-      }
-
-      const data = await response.json();
-      const elements = Array.isArray(data.elements) ? data.elements : [];
-      console.log(`Overpass returned ${elements.length} raw hospital elements`);
-      return elements;
-    } catch (error) {
-      clearTimeout(timeoutId);
-      console.error(
-        `Overpass request failed: endpoint=${endpoint} error=${error.name === "AbortError" ? "timeout" : error.message}`
-      );
-    }
+  const elements = await queryOverpass(overpassQuery, {
+    baseTimeoutMs: 20000,
+    stepTimeoutMs: 10000,
+    context: "hospital"
+  });
+  if (elements) {
+    console.log(`Overpass returned ${elements.length} raw hospital elements`);
   }
-
-  return null;
+  return elements;
 };
 
 router.get("/geocode", async (req, res) => {
@@ -265,19 +214,11 @@ router.get("/geocode", async (req, res) => {
 
 // FIND HOSPITALS NEAR COORDINATES
 router.get("/nearby", async (req, res) => {
-  const lat = Number(req.query.lat);
-  const lng = Number(req.query.lng);
+  const { valid, latitude: lat, longitude: lng } = validateLatLng(req.query.lat, req.query.lng);
   const radius = req.query.radius === undefined ? 25 : Number(req.query.radius);
   const requestedLimit = req.query.limit === undefined ? 50 : Number(req.query.limit);
 
-  if (
-    !Number.isFinite(lat) ||
-    lat < -90 ||
-    lat > 90 ||
-    !Number.isFinite(lng) ||
-    lng < -180 ||
-    lng > 180
-  ) {
+  if (!valid) {
     return res.status(400).json({
       success: false,
       message: "Valid latitude and longitude are required"
@@ -684,7 +625,7 @@ router.get("/:id", async (req, res) => {
 
 
 // CREATE HOSPITAL
-router.post("/", async (req, res) => {
+router.post("/", verifyToken, requireRole("admin"), async (req, res) => {
   try {
     const hospital = await Hospital.create(req.body);
     nearbySearchCache.clear();
@@ -705,7 +646,11 @@ router.post("/", async (req, res) => {
 
 
 // UPDATE HOSPITAL AVAILABILITY
-router.patch("/:id/availability", async (req, res) => {
+router.patch(
+  "/:id/availability",
+  verifyToken,
+  requireRole("hospital", "admin"),
+  async (req, res) => {
   try {
     const hospital = await Hospital.findById(req.params.id);
 
@@ -713,7 +658,8 @@ router.patch("/:id/availability", async (req, res) => {
       return res.status(404).json({
         success: false,
         message: "Hospital not found"
-      });
+        }
+      );
     }
 
     const incoming = req.body.availability || req.body || {};

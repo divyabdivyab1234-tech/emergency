@@ -11,6 +11,8 @@ const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const responderRoutes = require("./routes/responderRoutes");
 const emergencyRoutes = require("./routes/emergencyRoutes");
+const notificationRoutes = require("./routes/notificationRoutes");
+const policeRoutes = require("./routes/policeRoutes");
 
 dotenv.config();
 
@@ -70,6 +72,8 @@ app.use("/api/responder", responderRoutes);
 app.use("/api/hospitals", hospitalRoutes);
 app.use("/api/ambulance", ambulanceRoutes);
 app.use("/api/emergencies", emergencyRoutes);
+app.use("/api/notifications", notificationRoutes);
+app.use("/api/police", policeRoutes);
 
 app.use((err, req, res, next) => {
   console.error("Server Error:", err);

@@ -85,7 +85,11 @@ exports.getResponderAmbulances = async (req, res) => {
 // @route   GET /api/responder/emergencies
 exports.getResponderEmergencies = async (req, res) => {
   try {
-    const emergencies = await Emergency.find()
+    const query = Emergency.find();
+    if (req.user.role === "ambulance") {
+      query.select("-victimProfile.familyPhone -witnessPhone");
+    }
+    const emergencies = await query
       .populate("assignedHospital", "name phone location icuBeds generalBeds")
       .populate("assignedAmbulance", "vehicleNumber driverName driverPhone currentLocation status")
       .sort({ createdAt: -1 })

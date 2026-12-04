@@ -3,10 +3,18 @@ import { io } from "socket.io-client";
 const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:5000";
 
+const getAuthHeaders = (includeJson = false) => {
+  const headers = {};
+  const token = localStorage.getItem("smartrescue_token");
+  if (includeJson) headers["Content-Type"] = "application/json";
+  if (token) headers.Authorization = `Bearer ${token}`;
+  return headers;
+};
+
 export const createAmbulanceRequest = async (payload) => {
   const response = await fetch(`${API_BASE_URL}/api/ambulance/requests`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: getAuthHeaders(true),
     body: JSON.stringify(payload)
   });
   const data = await response.json();
@@ -21,7 +29,9 @@ export const getAmbulanceRequests = async (params = {}) => {
   if (params.status) query.set("status", params.status);
   if (params.hospitalId) query.set("hospitalId", params.hospitalId);
   const qs = query.toString() ? `?${query.toString()}` : "";
-  const response = await fetch(`${API_BASE_URL}/api/ambulance/requests${qs}`);
+  const response = await fetch(`${API_BASE_URL}/api/ambulance/requests${qs}`, {
+    headers: getAuthHeaders()
+  });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(data.message || "Failed to load ambulance requests");
@@ -34,7 +44,7 @@ export const acceptAmbulanceRequest = async (requestId, payload = {}) => {
     `${API_BASE_URL}/api/ambulance/requests/${encodeURIComponent(requestId)}/accept`,
     {
       method: "PATCH",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders(true),
       body: JSON.stringify(payload)
     }
   );
@@ -47,7 +57,9 @@ export const acceptAmbulanceRequest = async (requestId, payload = {}) => {
 
 export const getCurrentAmbulanceRequest = async (reportId) => {
   const query = reportId ? `?reportId=${encodeURIComponent(reportId)}` : "";
-  const response = await fetch(`${API_BASE_URL}/api/ambulance/current${query}`);
+  const response = await fetch(`${API_BASE_URL}/api/ambulance/current${query}`, {
+    headers: getAuthHeaders()
+  });
   const data = await response.json();
   if (response.status === 404) {
     return null;
@@ -60,7 +72,8 @@ export const getCurrentAmbulanceRequest = async (reportId) => {
 
 export const getAmbulanceTracking = async (requestId) => {
   const response = await fetch(
-    `${API_BASE_URL}/api/ambulance/tracking/${encodeURIComponent(requestId)}`
+    `${API_BASE_URL}/api/ambulance/tracking/${encodeURIComponent(requestId)}`,
+    { headers: getAuthHeaders() }
   );
   const data = await response.json();
   if (!response.ok) {
@@ -79,7 +92,7 @@ export const updateAmbulanceLocation = async (
     `${API_BASE_URL}/api/ambulance/${encodeURIComponent(ambulanceId)}/location`,
     {
       method: "PUT",
-      headers: { "Content-Type": "application/json" },
+      headers: getAuthHeaders(true),
       body: JSON.stringify({
         requestId,
         latitude,
@@ -97,5 +110,8 @@ export const updateAmbulanceLocation = async (
 
 export const createAmbulanceSocket = () =>
   io(API_BASE_URL, {
-    transports: ["websocket", "polling"]
+    transports: ["websocket", "polling"],
+    auth: {
+      token: localStorage.getItem("smartrescue_token")
+    }
   });

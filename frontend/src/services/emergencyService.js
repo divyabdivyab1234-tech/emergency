@@ -4,6 +4,19 @@ const API_BASE_URL =
 const isValidCoordinate = (value, minimum, maximum) =>
   Number.isFinite(value) && value >= minimum && value <= maximum;
 
+export const generateEmergencyReportId = () => {
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new Error("Secure emergency report IDs are unavailable in this browser.");
+  }
+
+  const bytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(bytes);
+  const randomPart = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0")
+  ).join("");
+  return `ER${randomPart.toUpperCase()}`;
+};
+
 const getSavedVictimContext = () => {
   let medical = {};
   let user = null;
@@ -70,7 +83,8 @@ export const createEmergencyReport = ({
   incidentType,
   description = "",
   locationText,
-  severity = "Severe"
+  severity = "Severe",
+  reportId = generateEmergencyReportId()
 }) => {
   if (
     !isValidCoordinate(latitude, -90, 90) ||
@@ -80,7 +94,7 @@ export const createEmergencyReport = ({
   }
 
   return {
-    reportId: `ER${Date.now().toString().slice(-8)}`,
+    reportId,
     incidentType,
     description,
     severity,
@@ -101,8 +115,9 @@ export const submitEmergencyReport = async (reportInput) => {
     headers.Authorization = `Bearer ${token}`;
   }
 
+  let response;
   try {
-    const response = await fetch(`${API_BASE_URL}/api/emergencies`, {
+    response = await fetch(`${API_BASE_URL}/api/emergencies`, {
       method: "POST",
       headers,
       body: JSON.stringify({
@@ -112,24 +127,63 @@ export const submitEmergencyReport = async (reportInput) => {
       })
     });
 
-    const data = await response.json().catch(() => ({}));
-    if (response.ok && data.success && data.emergency) {
-      return {
-        ...localReport,
-        _id: data.emergency._id,
-        id: data.emergency._id,
-        reportId: data.emergency.reportId || localReport.reportId,
-        persisted: true
-      };
-    }
-  } catch (err) {
-    console.warn("Could not persist emergency to backend, using local report:", err.message);
+  } catch (error) {
+    console.warn("Could not reach the emergency reporting service:", error.message);
+    return {
+      ...localReport,
+      persisted: false,
+      persistenceError: "The server could not be reached. This report was not registered."
+    };
   }
 
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || `Emergency registration failed (${response.status}).`);
+  }
+
+  const emergency = data.emergency || {};
   return {
     ...localReport,
-    persisted: false
+    _id: emergency._id,
+    id: emergency._id,
+    reportId: data.reportId || emergency.reportId || localReport.reportId,
+    severity: emergency.severity || data.assessment?.severity || localReport.severity,
+    severityAssessment: emergency.severityAssessment || data.assessment || null,
+    status: emergency.status || "pending",
+    createdAt: emergency.createdAt || localReport.timestamp,
+    persisted: true
   };
+};
+
+export const getNearbyPoliceStations = async ({
+  latitude,
+  longitude,
+  radius = 10
+}) => {
+  const params = new URLSearchParams({
+    lat: String(latitude),
+    lng: String(longitude),
+    radius: String(radius)
+  });
+  const response = await fetch(
+    `${API_BASE_URL}/api/emergencies/police-stations/nearby?${params}`
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || "Unable to identify nearby police stations.");
+  }
+  return data;
+};
+
+export const getEmergencyNotificationStatus = async (reportId) => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/emergencies/notification-status/${encodeURIComponent(reportId)}`
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || "Unable to load notification status.");
+  }
+  return data;
 };
 
 export const assessEmergencySeverity = async (description, incidentType = "") => {

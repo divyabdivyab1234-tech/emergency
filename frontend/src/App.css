@@ -3258,3 +3258,569 @@ button:disabled {
   color: #64748b;
   font-size: 11px;
 }
+
+.emergency-progress-page,
+.police-dashboard {
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.emergency-progress-page .page-heading,
+.police-dashboard .page-heading {
+  align-items: flex-start;
+  margin-bottom: 20px;
+}
+
+.emergency-progress-page .page-heading h1,
+.police-dashboard .page-heading h1 {
+  margin-top: 5px;
+}
+
+.emergency-progress-page .eyebrow,
+.police-dashboard .eyebrow {
+  color: #52708f;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.1px;
+}
+
+.emergency-call-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 15px;
+  border-radius: 9px;
+  color: #fff;
+  background: #b42332;
+  text-decoration: none;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.emergency-call-button:hover {
+  background: #941b29;
+}
+
+.emergency-fallback-card,
+.emergency-offline-warning,
+.emergency-progress-summary,
+.police-alert-card {
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  padding: 20px;
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.035);
+  margin-bottom: 17px;
+}
+
+.emergency-fallback-card {
+  border-color: #f3cf86;
+  background: #fffcf4;
+}
+
+.emergency-fallback-heading,
+.emergency-offline-warning,
+.emergency-progress-title,
+.emergency-ambulance-status,
+.emergency-progress-step,
+.emergency-notification-card,
+.police-dashboard-notice,
+.police-alert-details p {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.emergency-fallback-heading {
+  color: #8a5a08;
+}
+
+.emergency-fallback-heading p,
+.emergency-fallback-card > p,
+.emergency-offline-warning p {
+  margin-top: 5px;
+  color: #6b7280;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.emergency-fallback-form {
+  display: grid;
+  gap: 9px;
+  margin-top: 17px;
+}
+
+.emergency-fallback-form label,
+.police-status-editor label {
+  color: var(--primary-dark);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.emergency-fallback-form input,
+.police-status-editor select {
+  min-height: 42px;
+  padding: 10px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.emergency-inline-error {
+  color: #b42332;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.emergency-offline-warning {
+  border-color: #f3b2b2;
+  background: #fff7f7;
+  color: #a61b29;
+}
+
+.emergency-offline-warning > div {
+  display: grid;
+  gap: 8px;
+}
+
+.emergency-offline-warning .secondary-button {
+  justify-self: start;
+}
+
+.emergency-progress-summary {
+  padding: 24px;
+}
+
+.emergency-progress-title {
+  align-items: center;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--border);
+}
+
+.emergency-progress-icon {
+  width: 48px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  flex: 0 0 auto;
+  border-radius: 13px;
+  color: #b42332;
+  background: #fff0f1;
+}
+
+.emergency-progress-title h2 {
+  color: var(--primary-dark);
+  font-size: 18px;
+}
+
+.emergency-progress-title p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.emergency-progress-list {
+  display: grid;
+  gap: 0;
+  padding: 6px 0;
+  list-style: none;
+}
+
+.emergency-progress-step {
+  align-items: flex-start;
+  padding: 12px 4px;
+  color: #94a3b8;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.emergency-progress-step.done {
+  color: #16835a;
+}
+
+.emergency-progress-step.failed {
+  color: #be303c;
+}
+
+.emergency-progress-step.loading {
+  color: #2861a0;
+}
+
+.emergency-progress-step div,
+.emergency-ambulance-status div,
+.emergency-notification-card div {
+  display: grid;
+  gap: 4px;
+}
+
+.emergency-progress-step strong,
+.emergency-ambulance-status strong,
+.emergency-notification-card strong {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.emergency-progress-step span,
+.emergency-ambulance-status span,
+.emergency-notification-card span {
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.emergency-notification-grid,
+.police-coordination-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin: 14px 0;
+}
+
+.emergency-notification-card {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: #56708c;
+}
+
+.emergency-notification-card.sent {
+  border-color: #a9dec4;
+  background: #f2fbf6;
+  color: #16835a;
+}
+
+.emergency-notification-card.failed {
+  border-color: #f3b2b2;
+  background: #fff7f7;
+  color: #be303c;
+}
+
+.emergency-ambulance-status {
+  align-items: center;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  color: #b45309;
+}
+
+.emergency-discovery-results {
+  margin-top: 18px;
+}
+
+.emergency-discovery-results h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 9px;
+  color: var(--primary-dark);
+  font-size: 13px;
+}
+
+.emergency-discovery-results ul {
+  display: grid;
+  gap: 7px;
+  list-style: none;
+}
+
+.emergency-discovery-results li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #edf1f5;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: 12px;
+}
+
+.emergency-discovery-results li span {
+  display: grid;
+  gap: 3px;
+}
+
+.emergency-discovery-results li small {
+  color: var(--muted);
+  font-size: 10px;
+}
+
+.emergency-internal-notice {
+  margin-top: 18px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff8e7;
+  color: #805b13;
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.emergency-progress-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.spin {
+  animation: emergency-spin 1s linear infinite;
+}
+
+@keyframes emergency-spin {
+  to { transform: rotate(360deg); }
+}
+
+.police-dashboard-notice {
+  align-items: center;
+  margin-bottom: 17px;
+  padding: 13px 15px;
+  border: 1px solid #f3cf86;
+  border-radius: 9px;
+  background: #fffcf4;
+  color: #805b13;
+}
+
+.police-dashboard-notice p {
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.police-feedback {
+  margin-bottom: 14px;
+  padding: 12px 14px;
+  border-radius: 8px;
+  background: #eef6ff;
+  color: #1d4e89;
+  font-size: 12px;
+}
+
+.police-alert-list {
+  display: grid;
+  gap: 15px;
+}
+
+.police-alert-card {
+  margin: 0;
+}
+
+.police-alert-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  padding-bottom: 15px;
+  border-bottom: 1px solid var(--border);
+}
+
+.police-alert-header h2 {
+  margin-top: 8px;
+  color: var(--primary-dark);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.severity-pill,
+.police-alert-status,
+.delivery-status {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 5px 9px;
+  border-radius: 20px;
+  background: #edf2f7;
+  color: #475569;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.severity-pill.critical,
+.severity-pill.severe {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.severity-pill.high {
+  background: #ffedd5;
+  color: #9a3412;
+}
+
+.police-alert-status.acknowledged,
+.police-alert-status.on-scene,
+.police-alert-status.resolved,
+.delivery-status.sent {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.police-alert-status.en-route {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.delivery-status.failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.police-alert-details {
+  display: grid;
+  gap: 10px;
+  padding: 15px 0;
+}
+
+.police-alert-details p {
+  align-items: flex-start;
+  color: #475569;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.police-alert-details p > svg {
+  flex: 0 0 auto;
+  color: #587391;
+}
+
+.police-coordinates a,
+.police-station-row a {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.police-coordination-grid > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #f8fafc;
+}
+
+.police-coordination-grid strong {
+  color: #475569;
+  font-size: 11px;
+}
+
+.police-station-list {
+  margin-top: 18px;
+}
+
+.police-station-list h3 {
+  margin-bottom: 9px;
+  color: var(--primary-dark);
+  font-size: 13px;
+}
+
+.police-station-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 0;
+  border-top: 1px solid #edf1f5;
+}
+
+.police-station-row > div {
+  display: grid;
+  gap: 4px;
+}
+
+.police-station-row strong {
+  color: var(--text);
+  font-size: 12px;
+}
+
+.police-station-row span,
+.police-station-row a {
+  color: var(--muted);
+  font-size: 10px;
+  overflow-wrap: anywhere;
+}
+
+.police-station-row a:hover,
+.police-coordinates a:hover {
+  text-decoration: underline;
+}
+
+.police-station-warning {
+  margin-top: 12px;
+  color: #805b13;
+  font-size: 11px;
+}
+
+.police-status-editor {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-top: 17px;
+  padding-top: 15px;
+  border-top: 1px solid var(--border);
+}
+
+.police-status-editor select {
+  min-width: 160px;
+  flex: 1;
+}
+
+.police-status-history {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.police-status-history summary {
+  cursor: pointer;
+  font-weight: 700;
+}
+
+.police-status-history ul {
+  display: grid;
+  gap: 7px;
+  margin: 10px 0 0 15px;
+}
+
+.police-status-history li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+@media (max-width: 640px) {
+  .emergency-progress-page .page-heading,
+  .police-dashboard .page-heading {
+    flex-direction: column;
+  }
+
+  .emergency-call-button {
+    width: 100%;
+  }
+
+  .emergency-notification-grid,
+  .police-coordination-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .emergency-progress-summary,
+  .emergency-fallback-card,
+  .police-alert-card {
+    padding: 15px;
+  }
+
+  .emergency-progress-actions > button,
+  .police-status-editor > button {
+    width: 100%;
+  }
+
+  .police-coordination-grid > div {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}

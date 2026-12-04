@@ -1,11 +1,15 @@
 import { io } from "socket.io-client";
 
-export const API_BASE_URL = "http://localhost:5000";
+export const API_BASE_URL =
+  import.meta.env.VITE_API_BASE_URL || "http://localhost:5000";
 
 export const createResponderSocket = () => {
   return io(API_BASE_URL, {
     transports: ["websocket", "polling"],
-    autoConnect: true
+    autoConnect: true,
+    auth: {
+      token: localStorage.getItem("smartrescue_token")
+    }
   });
 };
 

@@ -6,12 +6,15 @@ const {
   getAllEmergencies,
   updateEmergencyStatus,
   getAllHospitals,
-  seedDemoData
+  seedDemoData,
+  createManagedUser
 } = require("../controllers/adminController");
 const { verifyToken, requireAdmin } = require("../middleware/authMiddleware");
 
 // Protect all admin routes with JWT + Admin role check
 router.use(verifyToken, requireAdmin);
+
+router.post("/users", createManagedUser);
 
 // Stats for the 4 Admin KPI Cards
 router.get("/stats", getAdminStats);

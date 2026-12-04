@@ -9,6 +9,7 @@ import {
   LogOut,
   Menu,
   ShieldAlert,
+  ShieldCheck,
   Siren,
   User,
   X
@@ -23,9 +24,15 @@ import Auth from "./components/Auth";
 import Dashboard from "./components/Dashboard";
 import HospitalDashboard from "./components/HospitalDashboard";
 import Hospitals from "./components/Hospitals";
+import EmergencyProgress from "./components/EmergencyProgress";
 import MedicalProfile from "./components/MedicalProfile";
+import PoliceDashboard from "./components/PoliceDashboard";
 import ReportEmergency from "./components/ReportEmergency";
-import { getCurrentLocation, submitEmergencyReport } from "./services/emergencyService";
+import {
+  generateEmergencyReportId,
+  getCurrentLocation,
+  submitEmergencyReport
+} from "./services/emergencyService";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000";
 
@@ -42,12 +49,29 @@ const getDefaultPage = (user) => {
   if (user?.role === "admin") return "admin";
   if (user?.role === "hospital") return "hospital";
   if (user?.role === "ambulance") return "ambulance";
+  if (user?.role === "police") return "police";
   return "dashboard";
+};
+
+const getSavedEmergency = () => {
+  try {
+    return JSON.parse(sessionStorage.getItem("smartEmergency.selectedEmergency"));
+  } catch {
+    return null;
+  }
+};
+
+const getInitialPage = (user) => {
+  const defaultPage = getDefaultPage(user);
+  if (defaultPage !== "dashboard" || !getSavedEmergency()?.reportId) {
+    return defaultPage;
+  }
+  return "emergency-progress";
 };
 
 function App() {
   const [currentUser, setCurrentUser] = useState(getSavedUser);
-  const [activePage, setActivePage] = useState(() => getDefaultPage(getSavedUser()));
+  const [activePage, setActivePage] = useState(() => getInitialPage(getSavedUser()));
   const [showAuth, setShowAuth] = useState(false);
   const [serverStatus, setServerStatus] = useState("Checking...");
   const [mobileMenu, setMobileMenu] = useState(false);
@@ -61,12 +85,19 @@ function App() {
       return null;
     }
   });
-  const [selectedEmergency, setSelectedEmergency] = useState(() => {
-    try {
-      return JSON.parse(sessionStorage.getItem("smartEmergency.selectedEmergency"));
-    } catch {
-      return null;
-    }
+  const [selectedEmergency, setSelectedEmergency] = useState(getSavedEmergency);
+  const [emergencyFlow, setEmergencyFlow] = useState(() => {
+    const savedEmergency = getSavedEmergency();
+    return savedEmergency
+      ? {
+          phase: "registered",
+          reportId: savedEmergency.reportId,
+          location: {
+            latitude: savedEmergency.latitude,
+            longitude: savedEmergency.longitude
+          }
+        }
+      : null;
   });
   const [selectedHospital, setSelectedHospital] = useState(null);
   const [aiDraft, setAiDraft] = useState(null);
@@ -149,52 +180,161 @@ function App() {
     setNotification("");
   };
 
-  const handleSOS = async () => {
-    if (sosInProgressRef.current) return;
-
-    sosInProgressRef.current = true;
-    setSosProcessing(true);
-    setNotification("Emergency SOS activated. Getting your location...");
-
+  const registerSOSReport = async (location, locationText, reportId) => {
+    setEmergencyFlow({ phase: "registering", location, locationText, reportId });
     try {
-      const location = await getCurrentLocation();
       const report = await submitEmergencyReport({
         incidentType: "Emergency SOS",
         description: "Emergency SOS activated",
-        severity: "Severe",
-        locationText: `GPS coordinates: ${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`,
+        locationText,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        reportId
+      });
+      const selectedReport = {
+        ...report,
+        latitude: location.latitude,
+        longitude: location.longitude,
+        locationText,
+        reportId: report.reportId || reportId
+      };
+      setSelectedEmergency(selectedReport);
+      setSelectedHospital(null);
+      setAccidentLocation({
         latitude: location.latitude,
         longitude: location.longitude
       });
-
-      setSelectedEmergency(report);
-      setSelectedHospital(null);
-      setAccidentLocation({
-        latitude: report.latitude,
-        longitude: report.longitude
+      setEmergencyFlow({
+        phase: "registered",
+        location,
+        locationText,
+        reportId: selectedReport.reportId
       });
-      navigate("hospitals");
       setNotification(
-        `Emergency report ${report.reportId} ${report.persisted ? "broadcast to responders" : "created"}. Find a nearby hospital.`
+        selectedReport.persisted
+          ? `Emergency report ${selectedReport.reportId} registered. Hospital and police coordination started.`
+          : selectedReport.persistenceError || "The report was not registered with the server."
       );
     } catch (error) {
-      let message = "Unable to activate Emergency SOS. Please try again.";
+      setEmergencyFlow({
+        phase: "registration-failed",
+        location,
+        locationText,
+        reportId,
+        error: error.message
+      });
+      setNotification(error.message || "Emergency report registration failed.");
+    }
+  };
+
+  const requestSOSLocation = async (reportId) => {
+    if (sosInProgressRef.current) return;
+    sosInProgressRef.current = true;
+    setSosProcessing(true);
+    setEmergencyFlow({ phase: "locating", reportId });
+    setNotification("");
+    try {
+      const location = await getCurrentLocation();
+      const locationText = `GPS coordinates: ${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`;
+      await registerSOSReport(location, locationText, reportId);
+    } catch (error) {
+      let message = "Unable to capture your location.";
       if (error.code === 1) {
-        message = "Location permission is required to activate Emergency SOS.";
+        message = "Location permission was denied. Enter the incident address or coordinates below.";
       } else if (error.code === 2) {
-        message = "Your location is unavailable. Check GPS and try again.";
+        message = "GPS location is unavailable. Enter the incident address or coordinates below.";
       } else if (error.code === 3) {
-        message = "Location request timed out. Please try again.";
+        message = "Location lookup timed out. Retry GPS or enter the incident location below.";
       } else if (error.code === "UNSUPPORTED") {
-        message = "This browser does not support location for Emergency SOS.";
+        message = "This browser does not support GPS. Enter the incident location below.";
       } else if (error.message) {
         message = error.message;
       }
-      setNotification(message);
+      setEmergencyFlow({ phase: "location-required", reportId, error: message });
     } finally {
       sosInProgressRef.current = false;
       setSosProcessing(false);
     }
+  };
+
+  const handleSOS = () => {
+    if (sosInProgressRef.current) return;
+    if (selectedEmergency || emergencyFlow) {
+      navigate("emergency-progress");
+      return;
+    }
+    let reportId;
+    try {
+      reportId = generateEmergencyReportId();
+    } catch (error) {
+      setEmergencyFlow({
+        phase: "location-required",
+        error: error.message
+      });
+      navigate("emergency-progress");
+      return;
+    }
+    navigate("emergency-progress");
+    requestSOSLocation(reportId);
+  };
+
+  const handleManualSOSLocation = async ({ location, locationText }) => {
+    if (sosInProgressRef.current) return;
+    let reportId;
+    try {
+      reportId = emergencyFlow?.reportId || generateEmergencyReportId();
+    } catch (error) {
+      setEmergencyFlow({
+        phase: "location-required",
+        error: error.message
+      });
+      return;
+    }
+    sosInProgressRef.current = true;
+    setSosProcessing(true);
+    try {
+      await registerSOSReport(location, locationText, reportId);
+    } finally {
+      sosInProgressRef.current = false;
+      setSosProcessing(false);
+    }
+  };
+
+  const retrySOSRegistration = async () => {
+    if (sosInProgressRef.current || !emergencyFlow?.location) return;
+    sosInProgressRef.current = true;
+    setSosProcessing(true);
+    try {
+      await registerSOSReport(
+        emergencyFlow.location,
+        emergencyFlow.locationText,
+        emergencyFlow.reportId
+      );
+    } finally {
+      sosInProgressRef.current = false;
+      setSosProcessing(false);
+    }
+  };
+
+  const retrySOSLocation = () => {
+    try {
+      requestSOSLocation(
+        emergencyFlow?.reportId || generateEmergencyReportId()
+      );
+    } catch (error) {
+      setEmergencyFlow({
+        phase: "location-required",
+        error: error.message
+      });
+    }
+  };
+
+  const startNewEmergency = () => {
+    setSelectedEmergency(null);
+    setSelectedHospital(null);
+    setAccidentLocation(null);
+    setEmergencyFlow(null);
+    navigate("dashboard");
   };
 
   const handleLogin = (user) => {
@@ -236,6 +376,15 @@ function App() {
         return <AdminDashboard />;
       case "hospital":
         return <HospitalDashboard currentUser={currentUser} />;
+      case "police":
+        return currentUser?.role === "police" || currentUser?.role === "admin"
+          ? <PoliceDashboard currentUser={currentUser} />
+          : <Dashboard
+              navigate={navigate}
+              handleSOS={handleSOS}
+              sosProcessing={sosProcessing}
+              serverStatus={serverStatus}
+            />;
       case "ambulance":
         return <AmbulanceDashboard currentUser={currentUser} />;
       case "report":
@@ -274,6 +423,19 @@ function App() {
             selectedHospital={selectedHospital}
             selectedEmergency={selectedEmergency}
             accidentLocation={accidentLocation}
+          />
+        );
+      case "emergency-progress":
+        return (
+          <EmergencyProgress
+            emergency={selectedEmergency}
+            flow={emergencyFlow}
+            submitting={sosProcessing}
+            onManualLocation={handleManualSOSLocation}
+            onRetryLocation={retrySOSLocation}
+            onRetryRegistration={retrySOSRegistration}
+            onBrowseHospitals={() => navigate("hospitals")}
+            onStartNewEmergency={startNewEmergency}
           />
         );
       case "profile":
@@ -325,6 +487,12 @@ function App() {
       : []),
     ...(currentUser?.role === "ambulance"
       ? [{ id: "ambulance", label: "Ambulance Dispatch", icon: Ambulance }]
+      : []),
+    ...(currentUser?.role === "police" || currentUser?.role === "admin"
+      ? [{ id: "police", label: "Police Alerts", icon: ShieldCheck }]
+      : []),
+    ...(selectedEmergency
+      ? [{ id: "emergency-progress", label: "SOS Progress", icon: Siren }]
       : []),
     { id: "report", label: "Report Emergency", icon: Siren },
     { id: "hospitals", label: "Find Hospitals", icon: Hospital },

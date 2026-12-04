@@ -1,6 +1,8 @@
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const User = require("../models/User");
+const { getJwtSecret } = require("../middleware/authMiddleware");
+const { recordAuditLog } = require("../services/auditLogService");
 
 // Generate JWT Helper
 const generateToken = (user) => {
@@ -11,10 +13,29 @@ const generateToken = (user) => {
       name: user.name,
       email: user.email
     },
-    process.env.JWT_SECRET || "fallback_secret_key",
+    getJwtSecret(),
     { expiresIn: "7d" }
   );
 };
+
+const serializeUser = (user) => ({
+  id: user._id,
+  name: user.name,
+  email: user.email,
+  role: user.role,
+  phone: user.phone,
+  age: user.age,
+  bloodGroup: user.bloodGroup,
+  allergies: user.allergies,
+  medicalConditions: user.medicalConditions,
+  currentMedications: user.currentMedications || "",
+  medicalHistory: user.medicalHistory || "",
+  medicalConsent: user.medicalConsent || { shareDuringEmergency: true, consentedAt: null },
+  familyPhone: user.familyPhone,
+  hospitalName: user.hospitalName,
+  assignedHospital: user.assignedHospital || null,
+  assignedAmbulance: user.assignedAmbulance || null
+});
 
 // @desc    Register a new user (Witness, Hospital Staff, Admin)
 // @route   POST /api/auth/register
@@ -39,6 +60,13 @@ exports.register = async (req, res) => {
       });
     }
 
+    if (role && role !== "witness") {
+      return res.status(403).json({
+        success: false,
+        message: "Staff accounts must be created by an administrator."
+      });
+    }
+
     // Check if user already exists
     const existingUser = await User.findOne({ email: email.toLowerCase() });
     if (existingUser) {
@@ -57,7 +85,7 @@ exports.register = async (req, res) => {
       name,
       email: email.toLowerCase(),
       password: hashedPassword,
-      role: role || "witness",
+      role: "witness",
       phone: phone || "",
       bloodGroup: bloodGroup || "Unknown",
       allergies: allergies || "None reported",
@@ -71,19 +99,7 @@ exports.register = async (req, res) => {
       success: true,
       message: "Registration successful!",
       token,
-      user: {
-        id: newUser._id,
-        name: newUser.name,
-        email: newUser.email,
-        role: newUser.role,
-        phone: newUser.phone,
-        age: newUser.age,
-        bloodGroup: newUser.bloodGroup,
-        allergies: newUser.allergies,
-        medicalConditions: newUser.medicalConditions,
-        familyPhone: newUser.familyPhone,
-        hospitalName: newUser.hospitalName
-      }
+      user: serializeUser(newUser)
     });
   } catch (error) {
     console.error("Registration error:", error);
@@ -132,19 +148,7 @@ exports.login = async (req, res) => {
       success: true,
       message: "Login successful!",
       token,
-      user: {
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        phone: user.phone,
-        age: user.age,
-        bloodGroup: user.bloodGroup,
-        allergies: user.allergies,
-        medicalConditions: user.medicalConditions,
-        familyPhone: user.familyPhone,
-        hospitalName: user.hospitalName
-      }
+      user: serializeUser(user)
     });
   } catch (error) {
     console.error("Login error:", error);
@@ -209,6 +213,22 @@ exports.updateProfile = async (req, res) => {
     if (typeof body.medicalConditions === "string") {
       updates.medicalConditions = body.medicalConditions.trim();
     }
+    if (typeof body.currentMedications === "string") {
+      updates.currentMedications = body.currentMedications.trim();
+    }
+    if (typeof body.medicalHistory === "string") {
+      updates.medicalHistory = body.medicalHistory.trim();
+    }
+    if (body.medicalConsent !== undefined) {
+      const shareAllowed =
+        typeof body.medicalConsent === "boolean"
+          ? body.medicalConsent
+          : Boolean(body.medicalConsent?.shareDuringEmergency);
+      updates.medicalConsent = {
+        shareDuringEmergency: shareAllowed,
+        consentedAt: shareAllowed ? new Date() : null
+      };
+    }
     const nextFamilyPhone = body.familyPhone ?? body.emergencyContact;
     if (typeof nextFamilyPhone === "string") {
       updates.familyPhone = nextFamilyPhone.trim();
@@ -225,6 +245,16 @@ exports.updateProfile = async (req, res) => {
         message: "User not found."
       });
     }
+
+    await recordAuditLog({
+      action: "MEDICAL_PROFILE_UPDATED",
+      actorId: req.user.id,
+      actorRole: req.user.role,
+      targetType: "User",
+      targetId: req.user.id,
+      details: { updatedFields: Object.keys(updates) },
+      ipAddress: req.ip
+    });
 
     return res.status(200).json({
       success: true,

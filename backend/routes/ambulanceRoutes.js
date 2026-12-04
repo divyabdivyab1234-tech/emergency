@@ -1,27 +1,16 @@
 const express = require("express");
+const crypto = require("crypto");
 const mongoose = require("mongoose");
 const AmbulanceRequest = require("../models/ambulanceRequest");
 const Ambulance = require("../models/Ambulance");
 const Emergency = require("../models/Emergency");
+const { verifyToken, verifyOptionalToken, requireRole, requireRoleIfAuthenticated } = require("../middleware/authMiddleware");
+const { haversineDistanceKm, isCoordinate } = require("../utils/geospatial");
 
 const router = express.Router();
 
-const isCoordinate = (value, minimum, maximum) =>
-  typeof value === "number" && Number.isFinite(value) && value >= minimum && value <= maximum;
-
-const haversineKm = (lat1, lng1, lat2, lng2) => {
-  const toRad = (v) => (v * Math.PI) / 180;
-  const R = 6371;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a =
-    Math.sin(dLat / 2) ** 2 +
-    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-};
-
 // List ambulance requests (for Hospital ER and Ambulance Driver portals)
-router.get("/requests", async (req, res) => {
+router.get("/requests", verifyToken, requireRole("hospital", "ambulance", "admin"), async (req, res) => {
   try {
     const filter = {};
     if (req.query.status) {
@@ -43,7 +32,7 @@ router.get("/requests", async (req, res) => {
   }
 });
 
-router.post("/requests", async (req, res) => {
+router.post("/requests", verifyOptionalToken, requireRoleIfAuthenticated("witness", "hospital", "admin"), async (req, res) => {
   try {
     const {
       reportId,
@@ -77,6 +66,16 @@ router.post("/requests", async (req, res) => {
     if (!linkedEmergency) {
       linkedEmergency = await Emergency.findOne({ reportId }).sort({ createdAt: -1 });
     }
+    if (
+      req.user?.role === "witness" &&
+      (!linkedEmergency || String(linkedEmergency.reportedBy || "") !== String(req.user.id))
+    ) {
+      return res.status(404).json({
+        success: false,
+        message: "Emergency report not found."
+      });
+    }
+
     if (!linkedEmergency) {
       linkedEmergency = await Emergency.create({
         reportId,
@@ -96,7 +95,7 @@ router.post("/requests", async (req, res) => {
       await linkedEmergency.save();
     }
 
-    const requestId = `AR${Date.now().toString().slice(-8)}`;
+    const requestId = `AR${crypto.randomBytes(16).toString("hex").toUpperCase()}`;
     const request = await AmbulanceRequest.create({
       requestId,
       reportId,
@@ -127,8 +126,6 @@ router.post("/requests", async (req, res) => {
           description: linkedEmergency.description,
           location: linkedEmergency.location,
           witnessName: linkedEmergency.witnessName,
-          witnessPhone: linkedEmergency.witnessPhone,
-          victimProfile: linkedEmergency.victimProfile,
           createdAt: linkedEmergency.createdAt,
           timestamp: linkedEmergency.createdAt
         };
@@ -149,7 +146,7 @@ router.post("/requests", async (req, res) => {
 });
 
 // Accept / dispatch an ambulance request (used by Hospital ER or Ambulance Driver)
-router.patch("/requests/:requestId/accept", async (req, res) => {
+router.patch("/requests/:requestId/accept", verifyToken, requireRole("hospital", "ambulance", "admin"), async (req, res) => {
   try {
     const { requestId } = req.params;
     const { ambulanceId, status: requestedStatus, eta } = req.body || {};
@@ -254,7 +251,7 @@ router.patch("/requests/:requestId/accept", async (req, res) => {
   }
 });
 
-router.get("/tracking/:requestId", async (req, res) => {
+router.get("/tracking/:requestId", verifyOptionalToken, requireRoleIfAuthenticated("witness", "hospital", "ambulance", "admin"), async (req, res) => {
   try {
     const request = await AmbulanceRequest.findOne({
       requestId: req.params.requestId
@@ -267,6 +264,19 @@ router.get("/tracking/:requestId", async (req, res) => {
       });
     }
 
+    if (req.user?.role === "witness") {
+      const ownedEmergency = await Emergency.findOne({
+        _id: request.emergencyId,
+        reportedBy: req.user.id
+      }).select("_id");
+      if (!ownedEmergency) {
+        return res.status(404).json({
+          success: false,
+          message: "Ambulance tracking request not found"
+        });
+      }
+    }
+
     res.json({ success: true, request });
   } catch (error) {
     res.status(500).json({
@@ -276,9 +286,29 @@ router.get("/tracking/:requestId", async (req, res) => {
   }
 });
 
-router.get("/current", async (req, res) => {
+router.get("/current", verifyOptionalToken, requireRoleIfAuthenticated("witness", "hospital", "ambulance", "admin"), async (req, res) => {
   try {
-    const filter = req.query.reportId ? { reportId: req.query.reportId } : {};
+    if (typeof req.query.reportId !== "string" || !req.query.reportId.trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "A report ID is required."
+      });
+    }
+
+    const filter = { reportId: req.query.reportId.trim() };
+    if (req.user?.role === "witness") {
+      const ownedEmergency = await Emergency.findOne({
+        reportId: filter.reportId,
+        reportedBy: req.user.id
+      }).select("_id");
+      if (!ownedEmergency) {
+        return res.status(404).json({
+          success: false,
+          message: "No ambulance request found"
+        });
+      }
+      filter.emergencyId = ownedEmergency._id;
+    }
     const request = await AmbulanceRequest.findOne(filter).sort({ createdAt: -1 });
 
     if (!request) {
@@ -297,7 +327,7 @@ router.get("/current", async (req, res) => {
   }
 });
 
-router.put("/:ambulanceId/location", async (req, res) => {
+router.put("/:ambulanceId/location", verifyToken, requireRole("ambulance", "admin"), async (req, res) => {
   try {
     const { latitude, longitude, requestId, timestamp } = req.body;
     const paramAmbId = req.params.ambulanceId;
@@ -327,7 +357,7 @@ router.put("/:ambulanceId/location", async (req, res) => {
       });
     }
 
-    const distanceToHospital = haversineKm(
+    const distanceToHospital = haversineDistanceKm(
       latitude,
       longitude,
       request.hospitalLatitude,

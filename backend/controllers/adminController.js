@@ -1,8 +1,66 @@
+const bcrypt = require("bcryptjs");
 const Emergency = require("../models/Emergency");
 const Hospital = require("../models/Hospital");
 const Ambulance = require("../models/Ambulance");
 const User = require("../models/User");
 const hospitalRoutes = require("../routes/hospitalRoutes");
+
+exports.createManagedUser = async (req, res) => {
+  const { name, email, password, role } = req.body || {};
+  const allowedRoles = ["admin", "hospital", "ambulance", "police"];
+  const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
+
+  if (
+    typeof name !== "string" ||
+    !name.trim() ||
+    !normalizedEmail.includes("@") ||
+    typeof password !== "string" ||
+    password.length < 6 ||
+    !allowedRoles.includes(role)
+  ) {
+    return res.status(400).json({
+      success: false,
+      message: "Provide a name, valid email, password of at least 6 characters, and an authorized staff role."
+    });
+  }
+
+  try {
+    const existingUser = await User.findOne({ email: normalizedEmail });
+    if (existingUser) {
+      return res.status(409).json({
+        success: false,
+        message: "An account with this email already exists."
+      });
+    }
+
+    const hashedPassword = await bcrypt.hash(password, 10);
+    const user = await User.create({
+      name: name.trim(),
+      email: normalizedEmail,
+      password: hashedPassword,
+      role
+    });
+
+    return res.status(201).json({
+      success: true,
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role
+      }
+    });
+  } catch (error) {
+    console.error("Failed to provision staff account:", error);
+    return res.status(error.code === 11000 ? 409 : 500).json({
+      success: false,
+      message:
+        error.code === 11000
+          ? "An account with this email already exists."
+          : "Failed to create staff account."
+    });
+  }
+};
 
 // @desc    Get Admin Dashboard 4 Summary Cards & High-level KPIs
 // @route   GET /api/admin/stats

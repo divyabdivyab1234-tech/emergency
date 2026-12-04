@@ -96,17 +96,30 @@ export default function HospitalDashboard({ currentUser }) {
   const loadResponderData = useCallback(async () => {
     setLoading(true);
     try {
-      const [hospRes, emgRes, ambRes, reqRes] = await Promise.all([
+      const [hospRes, emgRes, ambRes, reqRes, notificationRes] = await Promise.all([
         responderFetch("/api/responder/hospitals"),
         responderFetch("/api/responder/emergencies"),
         responderFetch("/api/responder/ambulances").catch(() => ({ ambulances: [] })),
-        getAmbulanceRequests({ status: "REQUESTED" }).catch(() => ({ requests: [] }))
+        getAmbulanceRequests({ status: "REQUESTED" }).catch(() => ({ requests: [] })),
+        responderFetch("/api/notifications?recipientType=hospital")
       ]);
 
       const fetchedHospitals = hospRes.hospitals || [];
       setHospitals(fetchedHospitals);
       setAmbulances(ambRes.ambulances || []);
       setPendingRequests(reqRes.requests || []);
+      const pendingNotifications = (notificationRes.notifications || []).filter(
+        (notification) => notification.status === "Pending"
+      );
+      await Promise.all(
+        pendingNotifications.map((notification) =>
+          responderFetch(`/api/notifications/${notification._id}/acknowledge`, {
+            method: "POST"
+          }).catch((error) => {
+            showFeedback("error", error.message || "Could not acknowledge an emergency alert.");
+          })
+        )
+      );
 
       let chosen = fetchedHospitals.find((h) => h._id === selectedHospitalId);
       if (!chosen && fetchedHospitals.length > 0) {
@@ -185,6 +198,11 @@ export default function HospitalDashboard({ currentUser }) {
       });
       setSelectedAlertId((prevId) => prevId || normalized.id);
       showFeedback("alert", `New SOS Alert: ${normalized.incidentType} (${normalized.severity})`);
+      if (rawAlert.notificationId) {
+        socket.emit("notification:acknowledge", {
+          notificationId: rawAlert.notificationId
+        });
+      }
     };
 
     const handleStatusUpdate = (payload) => {

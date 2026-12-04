@@ -16,14 +16,12 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000
 function Auth({ onLogin, onBack }) {
   const [isLogin, setIsLogin] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
-  const [role, setRole] = useState("witness");
   const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     name: "",
     email: "",
     password: "",
-    confirmPassword: "",
-    hospitalName: ""
+    confirmPassword: ""
   });
   const [error, setError] = useState("");
 
@@ -69,11 +67,7 @@ function Auth({ onLogin, onBack }) {
               : {
                   name: form.name.trim(),
                   email: form.email.trim().toLowerCase(),
-                  password: form.password,
-                  role,
-                  ...(role === "hospital" && form.hospitalName.trim()
-                    ? { hospitalName: form.hospitalName.trim() }
-                    : {})
+                  password: form.password
                 }
           )
         }
@@ -141,7 +135,7 @@ function Auth({ onLogin, onBack }) {
           <p className="auth-subtitle">
             {isLogin
               ? "Enter your details to access your dashboard."
-              : "Register to explore the SmartRescue platform."}
+              : "Create a citizen or witness account for SmartRescue."}
           </p>
 
           <div className="auth-tabs">
@@ -239,33 +233,6 @@ function Auth({ onLogin, onBack }) {
                   </div>
                 </label>
 
-                <label className="auth-label">
-                  Account type
-                  <select
-                    className="role-select"
-                    value={role}
-                    onChange={(event) => setRole(event.target.value)}
-                  >
-                    <option value="witness">Citizen / Witness</option>
-                    <option value="hospital">Hospital Staff</option>
-                    <option value="ambulance">Ambulance Driver</option>
-                    <option value="admin">Admin</option>
-                  </select>
-                </label>
-
-                {role === "hospital" && (
-                  <label className="auth-label">
-                    Hospital name (optional)
-                    <div className="auth-input">
-                      <input
-                        name="hospitalName"
-                        placeholder="e.g. Manipal Hospital"
-                        value={form.hospitalName}
-                        onChange={updateForm}
-                      />
-                    </div>
-                  </label>
-                )}
               </>
             )}
 
@@ -281,7 +248,9 @@ function Auth({ onLogin, onBack }) {
             </button>
           </form>
 
-          <p className="auth-legal">Sign-in requires a connection to the SmartRescue backend.</p>
+          <p className="auth-legal">
+            Staff dashboard access is provisioned by an administrator.
+          </p>
         </div>
       </section>
     </div>

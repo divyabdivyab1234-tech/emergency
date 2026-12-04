@@ -127,7 +127,7 @@ function ReportEmergency({
     setNotification(
       report.persisted
         ? "Emergency report saved & responders alerted. Finding nearby hospitals."
-        : "Emergency report generated. Finding nearby hospitals."
+        : report.persistenceError || "The report was not registered. Finding nearby hospitals is still available."
     );
   };
 
@@ -155,7 +155,9 @@ function ReportEmergency({
 
           <div>
             <strong>
-              EMERGENCY REPORT GENERATED
+              {generatedReport?.persisted
+                ? "EMERGENCY REPORT REGISTERED"
+                : "REPORT NOT REGISTERED"}
             </strong>
 
             <p>
@@ -168,6 +170,11 @@ function ReportEmergency({
               Coordinates: {generatedReport?.latitude.toFixed(6)},{" "}
               {generatedReport?.longitude.toFixed(6)}
             </p>
+            {!generatedReport?.persisted && (
+              <p className="emergency-inline-error">
+                {generatedReport?.persistenceError || "Responder notifications were not sent."}
+              </p>
+            )}
           </div>
 
         </div>

@@ -21,7 +21,7 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ["witness", "hospital", "admin", "ambulance"],
+      enum: ["witness", "hospital", "admin", "ambulance", "police"],
       default: "witness"
     },
     phone: {
@@ -47,15 +47,43 @@ const userSchema = new mongoose.Schema(
       type: String,
       default: ""
     },
+    currentMedications: {
+      type: String,
+      default: ""
+    },
+    medicalHistory: {
+      type: String,
+      default: ""
+    },
+    medicalConsent: {
+      shareDuringEmergency: {
+        type: Boolean,
+        default: true
+      },
+      consentedAt: {
+        type: Date,
+        default: null
+      }
+    },
     familyPhone: {
       type: String,
       trim: true,
       default: ""
     },
-    // Optional details if role is hospital
+    // Optional staff scoping details
     hospitalName: {
       type: String,
       default: ""
+    },
+    assignedHospital: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Hospital",
+      default: null
+    },
+    assignedAmbulance: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Ambulance",
+      default: null
     }
   },
   {
