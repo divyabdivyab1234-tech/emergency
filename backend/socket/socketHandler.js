@@ -19,12 +19,14 @@ const setupSocketHandlers = (io) => {
       }
     });
 
-    // Join role-specific or incident-specific rooms
-    socket.on("join_room", ({ room, role, userName }) => {
-      socket.join(room);
-      console.log(`👤 User "${userName || socket.id}" (${role || "Guest"}) joined room: ${room}`);
+    // Join role-specific or incident-specific rooms (e.g. police_station_<id>, emergency_<id>, report_<id>)
+    socket.on("join_room", ({ room, role, userName } = {}) => {
+      if (typeof room !== "string" || !room.trim()) return;
+      const normalizedRoom = room.trim();
+      socket.join(normalizedRoom);
+      console.log(`👤 User "${userName || socket.id}" (${role || "Guest"}) joined room: ${normalizedRoom}`);
 
-      socket.to(room).emit("user_joined", {
+      socket.to(normalizedRoom).emit("user_joined", {
         userId: socket.id,
         userName,
         message: `${userName || "A user"} joined the room.`
@@ -116,6 +118,23 @@ const setupSocketHandlers = (io) => {
       if (data.emergencyId) {
         io.to(`emergency_${data.emergencyId}`).emit("emergency_status_updated", data);
       }
+    });
+
+    // 5. Targeted Police Response Status Update
+    socket.on("police_status_change", (data = {}) => {
+      if (data.policeStationId) {
+        io.to(`police_station_${data.policeStationId}`).emit("police_status_updated", data);
+      }
+      if (data.stationKey) {
+        io.to(`police_station_${data.stationKey}`).emit("police_status_updated", data);
+      }
+      if (data.emergencyId) {
+        io.to(`emergency_${data.emergencyId}`).emit("police_status_updated", data);
+      }
+      if (data.reportId) {
+        io.to(`report_${data.reportId}`).emit("police_status_updated", data);
+      }
+      io.to("admin_room").emit("police_status_updated", data);
     });
 
     socket.on("disconnect", () => {

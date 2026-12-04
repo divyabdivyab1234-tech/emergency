@@ -106,6 +106,14 @@ function HospitalDetails({
           OpenStreetMap discovery — real-time bed and availability data is not available
         </div>
       )}
+      {hospital.availabilitySource === "sample" && (
+        <div className="source-badge">Seeded capacity is sample data, not live availability.</div>
+      )}
+      {hospital.availabilitySource !== "staff_reported" &&
+        hospital.availabilitySource !== "sample" &&
+        hospital.source !== "openstreetmap" && (
+          <div className="source-badge">Live bed and facility availability has not been verified.</div>
+        )}
 
       {/* Header */}
       <div className="details-header">
@@ -325,7 +333,9 @@ function HospitalDetails({
             </span>
 
             <strong>
-              {hospital.availability?.icuBeds ?? hospital.icuBeds?.available ?? 0}
+              {hospital.availabilitySource === "staff_reported"
+                ? hospital.availability?.icuBeds ?? hospital.icuBeds?.available ?? "Unreported"
+                : "Unverified"}
             </strong>
           </div>
 
@@ -338,7 +348,9 @@ function HospitalDetails({
             </span>
 
             <strong>
-              {hospital.availability?.ventilators ?? 0}
+              {hospital.availabilitySource === "staff_reported"
+                ? hospital.availability?.ventilators ?? "Unreported"
+                : "Unverified"}
             </strong>
           </div>
 
@@ -351,7 +363,9 @@ function HospitalDetails({
             </span>
 
             <strong>
-              {hospital.availability?.traumaBeds ?? hospital.generalBeds?.available ?? 0}
+              {hospital.availabilitySource === "staff_reported"
+                ? hospital.availability?.traumaBeds ?? hospital.generalBeds?.available ?? "Unreported"
+                : "Unverified"}
             </strong>
           </div>
 

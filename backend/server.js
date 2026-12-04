@@ -11,6 +11,7 @@ const authRoutes = require("./routes/authRoutes");
 const adminRoutes = require("./routes/adminRoutes");
 const responderRoutes = require("./routes/responderRoutes");
 const emergencyRoutes = require("./routes/emergencyRoutes");
+const policeRoutes = require("./routes/policeRoutes");
 
 dotenv.config();
 
@@ -31,7 +32,7 @@ app.use(
     credentials: true
   })
 );
-app.use(express.json());
+app.use(express.json({ limit: "8mb" }));
 
 const server = http.createServer(app);
 const io = new Server(server, {
@@ -59,7 +60,8 @@ app.get("/api/status", (req, res) => {
       auth: "JWT & Role-Based Access",
       realtime: "Socket.IO Active",
       admin: "KPIs & Heatmap Layer Ready",
-      emergencies: "SOS Reporting & AI Triage Active"
+      emergencies: "SOS Reporting & AI Triage Active",
+      police: "Nearest Police Station SOS Dispatch Active"
     }
   });
 });
@@ -70,6 +72,7 @@ app.use("/api/responder", responderRoutes);
 app.use("/api/hospitals", hospitalRoutes);
 app.use("/api/ambulance", ambulanceRoutes);
 app.use("/api/emergencies", emergencyRoutes);
+app.use("/api/police", policeRoutes);
 
 app.use((err, req, res, next) => {
   console.error("Server Error:", err);

@@ -1,104 +1,17 @@
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
+const { randomUUID } = require("crypto");
 const Emergency = require("../models/Emergency");
 const User = require("../models/User");
+const { analyzeEmergency } = require("../services/emergencyTriageService");
+const { offerRankedHospital } = require("../services/hospitalDispatchService");
+const { dispatchPoliceAlert } = require("../services/policeAutoDispatchService");
 
-const CRITICAL_KEYWORDS = [
-  "unconscious",
-  "not breathing",
-  "stopped breathing",
-  "cardiac arrest",
-  "heart attack",
-  "chest pain",
-  "severe bleeding",
-  "heavy bleeding",
-  "head injury",
-  "head trauma",
-  "unresponsive",
-  "stroke",
-  "seizure",
-  "choking",
-  "burn",
-  "critical",
-  "pile-up",
-  "trapped"
-];
-
-const HIGH_KEYWORDS = [
-  "fracture",
-  "broken",
-  "bleeding",
-  "accident",
-  "collision",
-  "crash",
-  "injury",
-  "pain",
-  "difficulty breathing",
-  "shortness of breath",
-  "fainted",
-  "dizzy",
-  "vomiting"
-];
-
-const analyzeEmergencyText = (description = "", incidentType = "") => {
-  const text = `${incidentType} ${description}`.toLowerCase();
-  const matchedCritical = CRITICAL_KEYWORDS.filter((kw) => text.includes(kw));
-  const matchedHigh = HIGH_KEYWORDS.filter((kw) => text.includes(kw));
-
-  let severity = "Moderate";
-  let score = 45;
-  let summary =
-    "Medical evaluation is recommended. Monitor symptoms closely and contact nearby care if condition worsens.";
-  const recommendedFacilities = ["Emergency Department"];
-  const firstAidSteps = [
-    "Keep the patient calm, seated or lying comfortably, and monitor responsiveness.",
-    "Gather medical profile details (blood group, allergies, medications) for responders."
-  ];
-
-  if (matchedCritical.length > 0 || text.includes("cardiac")) {
-    severity = "Critical";
-    score = Math.min(98, 82 + matchedCritical.length * 4);
-    summary =
-      "Immediate emergency medical intervention and ambulance dispatch are strongly recommended.";
-    recommendedFacilities.push("ICU", "Trauma Care", "Ventilator", "Ambulance");
-    if (text.includes("bleeding")) {
-      recommendedFacilities.push("Blood Bank");
-    }
-    firstAidSteps.unshift(
-      "Activate Emergency SOS immediately and keep airway clear; do not move the victim unnecessarily if spinal/head trauma is suspected."
-    );
-    if (text.includes("bleeding")) {
-      firstAidSteps.push("Apply firm, direct pressure with a clean cloth to control bleeding.");
-    }
-    if (text.includes("not breathing") || text.includes("cardiac")) {
-      firstAidSteps.push("Begin CPR if trained and the person has no pulse or normal breathing.");
-    }
-  } else if (matchedHigh.length > 0 || text.includes("road accident")) {
-    severity = "High";
-    score = Math.min(80, 62 + matchedHigh.length * 4);
-    summary =
-      "Urgent medical attention is advised. Dispatching emergency transport or visiting an emergency center promptly is recommended.";
-    recommendedFacilities.push("Trauma Care", "Ambulance");
-    if (text.includes("breathing")) {
-      recommendedFacilities.push("Oxygen");
-    }
-    firstAidSteps.unshift(
-      "Ensure the scene is safe from traffic or hazards before assisting the injured person."
-    );
-    if (text.includes("fracture") || text.includes("broken")) {
-      firstAidSteps.push("Immobilize the injured limb without attempting to realign the bone.");
-    }
-  }
-
-  return {
-    severity,
-    score,
-    summary,
-    recommendedFacilities: [...new Set(recommendedFacilities)],
-    firstAidSteps,
-    matchedKeywords: [...new Set([...matchedCritical, ...matchedHigh])]
-  };
-};
+const validatePhotoData = (photoUrl) =>
+  !photoUrl ||
+  (typeof photoUrl === "string" &&
+    photoUrl.length <= 7_000_000 &&
+    /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(photoUrl));
 
 const extractOptionalUser = async (req) => {
   const authHeader = req.headers.authorization;
@@ -121,15 +34,21 @@ const extractOptionalUser = async (req) => {
 // @route   POST /api/emergencies/assess
 exports.assessEmergency = async (req, res) => {
   try {
-    const { description = "", incidentType = "" } = req.body || {};
-    if (!String(description).trim()) {
+    const body = req.body || {};
+    const description = String(body.description || "").trim();
+    if (description.length > 2000 || !validatePhotoData(body.photoUrl)) {
       return res.status(400).json({
         success: false,
-        message: "Please provide an emergency description to assess."
+        message: "Assessment details or image are invalid. Images must be PNG, JPEG, or WebP under 5 MB."
       });
     }
 
-    const assessment = analyzeEmergencyText(String(description), String(incidentType));
+    const assessment = await analyzeEmergency({
+      incidentType: String(body.incidentType || ""),
+      description,
+      victimProfile: body.victimProfile || {},
+      photoUrl: body.photoUrl || ""
+    });
     return res.status(200).json({
       success: true,
       assessment
@@ -166,29 +85,57 @@ exports.createEmergency = async (req, res) => {
     }
 
     const user = await extractOptionalUser(req);
-    const reportId =
-      typeof body.reportId === "string" && body.reportId.trim()
-        ? body.reportId.trim()
-        : `ER${Date.now().toString().slice(-8)}`;
+    if (!validatePhotoData(body.photoUrl)) {
+      return res.status(400).json({
+        success: false,
+        message: "Emergency image must be PNG, JPEG, or WebP and smaller than 5 MB."
+      });
+    }
+
+    const reportId = `ER-${randomUUID()}`;
 
     const address =
-      body.locationText ||
-      body.location?.address ||
+      String(body.locationText || body.location?.address || "").trim() ||
       `GPS coordinates: ${lat.toFixed(6)}, ${lng.toFixed(6)}`;
 
     const allowedIncidents = Emergency.schema.path("incidentType").enumValues;
     const rawIncident = body.incidentType || "Emergency SOS";
-    const incidentType = allowedIncidents.includes(rawIncident) ? rawIncident : "Other";
-
-    const allowedSeverities = Emergency.schema.path("severity").enumValues;
-    const rawSeverity = body.severity || "Severe";
-    const severity = allowedSeverities.includes(rawSeverity) ? rawSeverity : "Severe";
+    if (!allowedIncidents.includes(rawIncident)) {
+      return res.status(400).json({
+        success: false,
+        message: "Unsupported emergency type."
+      });
+    }
+    const incidentType = rawIncident;
 
     const victimProfile = {
+      age: null,
       bloodGroup: body.victimProfile?.bloodGroup || user?.bloodGroup || "Unknown",
       allergies: body.victimProfile?.allergies || user?.allergies || "None reported",
-      familyPhone: body.victimProfile?.familyPhone || user?.familyPhone || ""
+      familyPhone: body.victimProfile?.familyPhone || user?.familyPhone || "",
+      medicalConditions: body.victimProfile?.medicalConditions || user?.medicalConditions || ""
     };
+    const rawAge = body.victimProfile?.age ?? user?.age;
+    if (rawAge !== undefined && rawAge !== null && rawAge !== "") {
+      const age = Number(rawAge);
+      if (!Number.isInteger(age) || age < 0 || age > 130) {
+        return res.status(400).json({
+          success: false,
+          message: "Victim age must be a whole number between 0 and 130."
+        });
+      }
+      victimProfile.age = age;
+    }
+    const description =
+      typeof body.description === "string"
+        ? body.description.trim().slice(0, 2000)
+        : "Immediate emergency assistance requested";
+    const triage = await analyzeEmergency({
+      incidentType,
+      description,
+      victimProfile,
+      photoUrl: body.photoUrl || ""
+    });
 
     const emergency = await Emergency.create({
       reportId,
@@ -202,9 +149,11 @@ exports.createEmergency = async (req, res) => {
         lng
       },
       photoUrl: body.photoUrl || "",
-      description: body.description || "Immediate emergency assistance requested",
-      severity,
+      description,
+      severity: triage.severity,
+      triage,
       status: "pending",
+      policeStatus: "Dispatching",
       victimProfile
     });
 
@@ -215,12 +164,14 @@ exports.createEmergency = async (req, res) => {
         reportId: emergency.reportId,
         incidentType: emergency.incidentType,
         severity: emergency.severity,
+        triage: emergency.triage,
         status: emergency.status,
         description: emergency.description,
         location: emergency.location,
         witnessName: emergency.witnessName,
         witnessPhone: emergency.witnessPhone,
         victimProfile: emergency.victimProfile,
+        hospitalConfirmationStatus: emergency.hospitalConfirmationStatus,
         createdAt: emergency.createdAt,
         timestamp: emergency.createdAt
       };
@@ -231,11 +182,52 @@ exports.createEmergency = async (req, res) => {
       req.io.emit("global_emergency_alert", alertPayload);
     }
 
+    const dispatchWarnings = [];
+    try {
+      await offerRankedHospital(emergency, req.io);
+    } catch (error) {
+      console.error("Automatic hospital selection failed:", error);
+      emergency.hospitalConfirmationStatus = "no_suitable_hospital";
+      await emergency.save();
+      dispatchWarnings.push("Hospital matching could not be completed. Admin has been notified.");
+      req.io?.to("admin_room").emit("emergency_dispatch_error", {
+        emergencyId: emergency._id.toString(),
+        reportId: emergency.reportId,
+        message: error.message
+      });
+    }
+
+    dispatchPoliceAlert(emergency, req.io).catch((error) => {
+      console.error("Automatic police notification failed:", error);
+      Emergency.findByIdAndUpdate(emergency._id, { policeStatus: "Dispatch Failed" })
+        .then(() => {
+          req.io?.to("admin_room").emit("emergency_dispatch_error", {
+            emergencyId: emergency._id.toString(),
+            reportId: emergency.reportId,
+            service: "police",
+            message: error.message
+          });
+          req.io?.to(`emergency_${emergency._id}`).emit("police_status_updated", {
+            emergencyId: emergency._id.toString(),
+            reportId: emergency.reportId,
+            status: "Dispatch Failed"
+          });
+        })
+        .catch((updateError) => {
+          console.error("Could not save police dispatch failure status:", updateError);
+        });
+    });
+
     return res.status(201).json({
       success: true,
-      message: "Emergency report saved and responders alerted.",
-      emergency,
-      reportId: emergency.reportId
+      message: "Emergency recorded. Automatic hospital and police dispatch started.",
+      emergency: (() => {
+        const report = emergency.toObject();
+        delete report.photoUrl;
+        return report;
+      })(),
+      reportId: emergency.reportId,
+      dispatchWarnings
     });
   } catch (error) {
     console.error("Create emergency error:", error);
@@ -253,6 +245,7 @@ exports.getEmergencies = async (req, res) => {
   try {
     const filter = req.query.reportId ? { reportId: req.query.reportId } : {};
     const emergencies = await Emergency.find(filter)
+      .select("-photoUrl")
       .populate("assignedHospital", "name phone location")
       .populate("assignedAmbulance", "vehicleNumber driverName driverPhone currentLocation status")
       .sort({ createdAt: -1 })
@@ -282,6 +275,7 @@ exports.getEmergencyById = async (req, res) => {
       : { reportId: id };
 
     const emergency = await Emergency.findOne(query)
+      .select("-photoUrl")
       .populate("assignedHospital", "name phone location icuBeds generalBeds")
       .populate("assignedAmbulance", "vehicleNumber driverName driverPhone currentLocation status");
 

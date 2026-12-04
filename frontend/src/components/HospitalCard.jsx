@@ -44,9 +44,10 @@ function HospitalCard({ hospital, onViewDetails }) {
 
   const displayAddress = hospital.address || hospital.location?.address || "Bengaluru";
   const displayCity = hospital.city || hospital.location?.city || "";
-  const icuBedsCount = hospital.availability?.icuBeds ?? hospital.icuBeds?.available ?? 0;
-  const ventilatorsCount = hospital.availability?.ventilators ?? 0;
-  const traumaBedsCount = hospital.availability?.traumaBeds ?? hospital.generalBeds?.available ?? 0;
+  const icuBedsCount = hospital.availability?.icuBeds ?? hospital.icuBeds?.available;
+  const ventilatorsCount = hospital.availability?.ventilators;
+  const traumaBedsCount = hospital.availability?.traumaBeds ?? hospital.generalBeds?.available;
+  const isAvailabilityReported = hospital.availabilitySource === "staff_reported";
 
   return (
     <div className="hospital-card">
@@ -72,6 +73,9 @@ function HospitalCard({ hospital, onViewDetails }) {
           <div className="source-badge">
             OpenStreetMap discovery — live facility details unavailable
           </div>
+        )}
+        {hospital.availabilitySource === "sample" && (
+          <div className="source-badge">Sample capacity data — not live availability</div>
         )}
 
         <div>
@@ -113,21 +117,21 @@ function HospitalCard({ hospital, onViewDetails }) {
           <div>
             <span>ICU Beds</span>
             <strong>
-              {icuBedsCount}
+              {isAvailabilityReported ? icuBedsCount ?? "Unreported" : "Unverified"}
             </strong>
           </div>
 
           <div>
             <span>Ventilators</span>
             <strong>
-              {ventilatorsCount}
+              {isAvailabilityReported ? ventilatorsCount ?? "Unreported" : "Unverified"}
             </strong>
           </div>
 
           <div>
             <span>Trauma / Gen</span>
             <strong>
-              {traumaBedsCount}
+              {isAvailabilityReported ? traumaBedsCount ?? "Unreported" : "Unverified"}
             </strong>
           </div>
         </div>

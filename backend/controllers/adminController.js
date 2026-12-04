@@ -10,7 +10,7 @@ exports.getAdminStats = async (req, res) => {
   try {
     const totalEmergencies = await Emergency.countDocuments();
     const activeEmergencies = await Emergency.countDocuments({
-      status: { $in: ["pending", "assigned", "en_route", "hospital_admitted"] }
+      status: { $in: ["pending", "assigned", "en_route", "awaiting_ambulance", "hospital_admitted"] }
     });
     const activeAmbulances = await Ambulance.countDocuments({
       status: { $in: ["Dispatched", "EnRoute", "Busy"] }
@@ -63,7 +63,7 @@ exports.getHeatmapData = async (req, res) => {
       .map((e) => {
         let weight = 1;
         if (e.severity === "Critical" || e.severity === "Severe") weight = 3;
-        else if (e.severity === "High" || e.severity === "Moderate") weight = 2;
+        else if (e.severity === "High" || e.severity === "Medium" || e.severity === "Moderate") weight = 2;
 
         return {
           id: e._id,
@@ -197,6 +197,8 @@ exports.seedDemoData = async (req, res) => {
         },
         icuBeds: { total: 25, available: 8 },
         generalBeds: { total: 100, available: 62 },
+        availabilitySource: "sample",
+        emergencyDepartment: true,
         traumaCenter: true,
         status: "Online"
       },
@@ -212,6 +214,8 @@ exports.seedDemoData = async (req, res) => {
         },
         icuBeds: { total: 30, available: 14 },
         generalBeds: { total: 120, available: 75 },
+        availabilitySource: "sample",
+        emergencyDepartment: true,
         traumaCenter: true,
         status: "Online"
       },
@@ -227,6 +231,8 @@ exports.seedDemoData = async (req, res) => {
         },
         icuBeds: { total: 18, available: 4 },
         generalBeds: { total: 80, available: 31 },
+        availabilitySource: "sample",
+        emergencyDepartment: true,
         traumaCenter: true,
         status: "Online"
       },
@@ -242,6 +248,8 @@ exports.seedDemoData = async (req, res) => {
         },
         icuBeds: { total: 40, available: 19 },
         generalBeds: { total: 250, available: 110 },
+        availabilitySource: "sample",
+        emergencyDepartment: true,
         traumaCenter: true,
         status: "Online"
       },
@@ -257,6 +265,8 @@ exports.seedDemoData = async (req, res) => {
         },
         icuBeds: { total: 35, available: 11 },
         generalBeds: { total: 150, available: 89 },
+        availabilitySource: "sample",
+        emergencyDepartment: true,
         traumaCenter: true,
         status: "Online"
       }
@@ -273,6 +283,7 @@ exports.seedDemoData = async (req, res) => {
         driverPhone: "+91 98450 11081",
         currentLocation: { lat: 12.965, lng: 77.602 },
         status: "Dispatched",
+        availabilitySource: "sample",
         hospital: createdHospitals[0]._id
       },
       {
@@ -281,6 +292,7 @@ exports.seedDemoData = async (req, res) => {
         driverPhone: "+91 98450 11082",
         currentLocation: { lat: 12.912, lng: 77.615 },
         status: "EnRoute",
+        availabilitySource: "sample",
         hospital: createdHospitals[1]._id
       },
       {
@@ -289,6 +301,7 @@ exports.seedDemoData = async (req, res) => {
         driverPhone: "+91 98450 11083",
         currentLocation: { lat: 12.978, lng: 77.589 },
         status: "Available",
+        availabilitySource: "sample",
         hospital: createdHospitals[2]._id
       }
     ];

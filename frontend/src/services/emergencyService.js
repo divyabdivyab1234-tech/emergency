@@ -24,9 +24,11 @@ const getSavedVictimContext = () => {
     witnessName: medical.name || user?.name || "Anonymous Witness",
     witnessPhone: user?.phone || "",
     victimProfile: {
+      age: Number(medical.age || user?.age) || null,
       bloodGroup: medical.bloodGroup || user?.bloodGroup || "Unknown",
       allergies: medical.allergies || user?.allergies || "None reported",
-      familyPhone: medical.emergencyContact || user?.familyPhone || ""
+      familyPhone: medical.emergencyContact || user?.familyPhone || "",
+      medicalConditions: medical.medicalConditions || user?.medicalConditions || ""
     }
   };
 };
@@ -70,7 +72,6 @@ export const createEmergencyReport = ({
   incidentType,
   description = "",
   locationText,
-  severity = "Severe"
 }) => {
   if (
     !isValidCoordinate(latitude, -90, 90) ||
@@ -83,7 +84,6 @@ export const createEmergencyReport = ({
     reportId: `ER${Date.now().toString().slice(-8)}`,
     incidentType,
     description,
-    severity,
     locationText: locationText || "Location captured from GPS",
     latitude,
     longitude,
@@ -101,42 +101,43 @@ export const submitEmergencyReport = async (reportInput) => {
     headers.Authorization = `Bearer ${token}`;
   }
 
-  try {
-    const response = await fetch(`${API_BASE_URL}/api/emergencies`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify({
-        ...localReport,
-        photoUrl: reportInput.photoUrl || "",
-        ...victimContext
-      })
-    });
+  const response = await fetch(`${API_BASE_URL}/api/emergencies`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      ...localReport,
+      photoUrl: reportInput.photoUrl || "",
+      ...victimContext
+    })
+  });
 
-    const data = await response.json().catch(() => ({}));
-    if (response.ok && data.success && data.emergency) {
-      return {
-        ...localReport,
-        _id: data.emergency._id,
-        id: data.emergency._id,
-        reportId: data.emergency.reportId || localReport.reportId,
-        persisted: true
-      };
-    }
-  } catch (err) {
-    console.warn("Could not persist emergency to backend, using local report:", err.message);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success || !data.emergency) {
+    throw new Error(data.message || `Emergency dispatch failed (${response.status}).`);
   }
 
   return {
     ...localReport,
-    persisted: false
+    ...data.emergency,
+    id: data.emergency._id,
+    reportId: data.emergency.reportId,
+    latitude: data.emergency.location.lat,
+    longitude: data.emergency.location.lng,
+    locationText: data.emergency.location.address,
+    persisted: true
   };
 };
 
-export const assessEmergencySeverity = async (description, incidentType = "") => {
+export const assessEmergencySeverity = async (
+  description,
+  incidentType = "",
+  photoUrl = "",
+  victimProfile = {}
+) => {
   const response = await fetch(`${API_BASE_URL}/api/emergencies/assess`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ description, incidentType })
+    body: JSON.stringify({ description, incidentType, photoUrl, victimProfile })
   });
 
   const data = await response.json().catch(() => ({}));
@@ -144,6 +145,15 @@ export const assessEmergencySeverity = async (description, incidentType = "") =>
     throw new Error(data.message || "Unable to complete emergency assessment.");
   }
   return data.assessment;
+};
+
+export const getEmergency = async (id) => {
+  const response = await fetch(`${API_BASE_URL}/api/emergencies/${encodeURIComponent(id)}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success || !data.emergency) {
+    throw new Error(data.message || `Could not load emergency (${response.status}).`);
+  }
+  return data.emergency;
 };
 
 export const saveUserMedicalProfile = async (profile) => {

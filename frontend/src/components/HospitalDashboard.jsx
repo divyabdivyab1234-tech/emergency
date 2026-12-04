@@ -38,13 +38,16 @@ export default function HospitalDashboard({ currentUser }) {
   const [selectedHospitalId, setSelectedHospitalId] = useState("");
   const [icuInput, setIcuInput] = useState({ available: 0, total: 0 });
   const [generalInput, setGeneralInput] = useState({ available: 0, total: 0 });
+  const [facilityInput, setFacilityInput] = useState({
+    emergency: false,
+    traumaCare: false
+  });
   const [hospitalStatus, setHospitalStatus] = useState("Online");
 
   const [alerts, setAlerts] = useState([]);
   const [pendingRequests, setPendingRequests] = useState([]);
   const [ambulances, setAmbulances] = useState([]);
   const [selectedAlertId, setSelectedAlertId] = useState("");
-  const [bedChoiceByAlert, setBedChoiceByAlert] = useState({});
   const [acceptingReqId, setAcceptingReqId] = useState("");
 
   const [socketConnected, setSocketConnected] = useState(false);
@@ -89,6 +92,10 @@ export default function HospitalDashboard({ currentUser }) {
     setGeneralInput({
       available: hospital.generalBeds?.available ?? 0,
       total: hospital.generalBeds?.total ?? 0
+    });
+    setFacilityInput({
+      emergency: hospital.facilities?.emergency ?? hospital.emergencyDepartment ?? false,
+      traumaCare: hospital.facilities?.traumaCare ?? hospital.traumaCenter ?? false
     });
     setHospitalStatus(hospital.status || "Online");
   }, []);
@@ -198,7 +205,12 @@ export default function HospitalDashboard({ currentUser }) {
                 eta: payload.eta || item.eta,
                 assignedHospital: payload.hospitalName
                   ? { name: payload.hospitalName }
-                  : item.assignedHospital
+                  : item.assignedHospital,
+                hospitalConfirmationStatus:
+                  payload.hospitalConfirmationStatus || item.hospitalConfirmationStatus,
+                hospitalOffer: payload.hospitalOffer || item.hospitalOffer,
+                estimatedArrivalMinutes:
+                  payload.estimatedArrivalMinutes ?? item.estimatedArrivalMinutes
               }
             : item
         )
@@ -214,7 +226,8 @@ export default function HospitalDashboard({ currentUser }) {
                 ...h,
                 icuBeds: payload.icuBeds || h.icuBeds,
                 generalBeds: payload.generalBeds || h.generalBeds,
-                status: payload.status || h.status
+                status: payload.status || h.status,
+                availabilitySource: payload.availabilitySource || h.availabilitySource
               }
             : h
         )
@@ -225,7 +238,7 @@ export default function HospitalDashboard({ currentUser }) {
     socket.on("emergency_status_updated", handleStatusUpdate);
     socket.on("hospital_beds_updated", handleBedsUpdated);
     const handleRequestCreated = (reqDoc) => {
-      if (!reqDoc?.requestId) return;
+      if (!reqDoc?.requestId || reqDoc.status !== "REQUESTED") return;
       setPendingRequests((prev) =>
         prev.some((r) => r.requestId === reqDoc.requestId) ? prev : [reqDoc, ...prev]
       );
@@ -265,6 +278,8 @@ export default function HospitalDashboard({ currentUser }) {
         icuTotal: Math.max(0, Number(nextIcu.total) || 0),
         generalAvailable: Math.max(0, Number(nextGeneral.available) || 0),
         generalTotal: Math.max(0, Number(nextGeneral.total) || 0),
+        emergencyDepartment: facilityInput.emergency,
+        traumaCenter: facilityInput.traumaCare,
         status: nextStatus
       };
 
@@ -309,26 +324,26 @@ export default function HospitalDashboard({ currentUser }) {
   };
 
   const handleAcceptPatient = async (alert) => {
-    if (!selectedHospital) {
-      showFeedback("error", "Select a hospital first to reserve a bed.");
+    const activeOffer =
+      alert.hospitalOffer || alert.hospitalCandidates?.[alert.hospitalCandidateIndex];
+    if (
+      !selectedHospital ||
+      alert.hospitalConfirmationStatus !== "awaiting_response" ||
+      String(activeOffer?.hospitalId) !== String(selectedHospital._id)
+    ) {
+      showFeedback("error", "Only the hospital with the active admission request can respond.");
       return;
     }
-
-    const chosenBedType =
-      bedChoiceByAlert[alert.id] || (alert.severity === "Severe" || alert.severity === "Critical" ? "icu" : "general");
-    const availableUnit = ambulances.find((a) => a.status === "Available");
 
     setAcceptingId(alert.id);
     try {
       const data = await responderFetch(
-        `/api/responder/hospital/${selectedHospital._id}/accept-patient`,
+        `/api/responder/hospital/${selectedHospital._id}/emergencies/${alert.id}/response`,
         {
           method: "POST",
           body: JSON.stringify({
             emergencyId: alert.id,
-            bedType: chosenBedType,
-            eta: alert.eta,
-            ambulanceId: availableUnit?._id
+            decision: "accept"
           })
         }
       );
@@ -345,7 +360,8 @@ export default function HospitalDashboard({ currentUser }) {
           item.id === alert.id
             ? {
                 ...item,
-                status: "assigned",
+                status: data.emergency?.status || "assigned",
+                hospitalConfirmationStatus: "confirmed",
                 assignedHospital: selectedHospital,
                 assignedAmbulance: data.ambulance || item.assignedAmbulance
               }
@@ -356,11 +372,35 @@ export default function HospitalDashboard({ currentUser }) {
 
       showFeedback(
         "success",
-        data.message ||
-          `${chosenBedType === "icu" ? "ICU" : "General"} bed reserved at ${selectedHospital.name} for ${alert.incidentType}.`
+        data.message || `Admission accepted by ${selectedHospital.name}.`
       );
     } catch (err) {
       showFeedback("error", err.message || "Could not reserve bed.");
+    } finally {
+      setAcceptingId("");
+    }
+  };
+
+  const handleRejectPatient = async (alert) => {
+    if (!selectedHospital) return;
+    setAcceptingId(alert.id);
+    try {
+      const data = await responderFetch(
+        `/api/responder/hospital/${selectedHospital._id}/emergencies/${alert.id}/response`,
+        {
+          method: "POST",
+          body: JSON.stringify({ decision: "reject" })
+        }
+      );
+      if (data.emergency) {
+        const normalized = normalizeEmergencyAlert(data.emergency, selectedHospital.location);
+        setAlerts((previous) =>
+          previous.map((item) => item.id === alert.id ? { ...item, ...normalized } : item)
+        );
+      }
+      showFeedback("success", data.message || "Admission request declined.");
+    } catch (err) {
+      showFeedback("error", err.message || "Could not decline the admission request.");
     } finally {
       setAcceptingId("");
     }
@@ -389,34 +429,17 @@ export default function HospitalDashboard({ currentUser }) {
   };
 
   const handleSimulateAlert = async () => {
-    const saved = await submitEmergencyReport({
-      incidentType: "Road Accident",
-      severity: "Severe",
-      description: "High-speed intersection collision, patient unconscious.",
-      locationText: "Domlur Flyover, Bengaluru",
-      latitude: 12.9609,
-      longitude: 77.6387
-    });
-
-    if (!saved.persisted && socketRef.current) {
-      socketRef.current.emit("send_sos", {
-        id: saved.reportId,
+    try {
+      await submitEmergencyReport({
         incidentType: "Road Accident",
-        severity: "Severe",
         description: "High-speed intersection collision, patient unconscious.",
-        location: {
-          address: "Domlur Flyover, Bengaluru",
-          lat: 12.9609,
-          lng: 77.6387
-        },
-        victim: {
-          name: "Arjun Menon",
-          phone: "+91 98450 77889",
-          bloodGroup: "O+"
-        }
+        locationText: "Domlur Flyover, Bengaluru",
+        latitude: 12.9609,
+        longitude: 77.6387
       });
-    } else {
       loadResponderData();
+    } catch (error) {
+      showFeedback("error", error.message || "Could not create test emergency.");
     }
   };
 
@@ -671,8 +694,43 @@ export default function HospitalDashboard({ currentUser }) {
               </div>
               <div>
                 <span>Trauma Center</span>
-                <strong>{selectedHospital.traumaCenter ? "Level-1 Active" : "Standard"}</strong>
+                <strong>{facilityInput.traumaCare ? "Available" : "Not reported"}</strong>
               </div>
+            </div>
+            {selectedHospital.availabilitySource === "sample" && (
+              <p className="disclaimer">
+                Seeded bed and facility values are sample data. Confirm current values before saving;
+                only staff-reported availability is used for automatic dispatch.
+              </p>
+            )}
+
+            <div className="hospital-status-controls">
+              <label>
+                <input
+                  type="checkbox"
+                  checked={facilityInput.emergency}
+                  onChange={(event) =>
+                    setFacilityInput((previous) => ({
+                      ...previous,
+                      emergency: event.target.checked
+                    }))
+                  }
+                />
+                Emergency Department available
+              </label>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={facilityInput.traumaCare}
+                  onChange={(event) =>
+                    setFacilityInput((previous) => ({
+                      ...previous,
+                      traumaCare: event.target.checked
+                    }))
+                  }
+                />
+                Trauma care available
+              </label>
             </div>
 
             <div className="hospital-status-controls">
@@ -755,13 +813,17 @@ export default function HospitalDashboard({ currentUser }) {
             <div className="sos-alert-list">
               {alerts.map((alert) => {
                 const isSelected = selectedAlert?.id === alert.id;
+                const activeOffer =
+                  alert.hospitalOffer || alert.hospitalCandidates?.[alert.hospitalCandidateIndex];
+                const canRespond =
+                  alert.hospitalConfirmationStatus === "awaiting_response" &&
+                  String(activeOffer?.hospitalId) === String(selectedHospital?._id);
                 const isAssigned =
+                  alert.hospitalConfirmationStatus === "confirmed" ||
                   alert.status === "assigned" ||
                   alert.status === "en_route" ||
                   alert.status === "hospital_admitted" ||
                   alert.status === "resolved";
-                const defaultBed = alert.severity === "Severe" ? "icu" : "general";
-                const bedChoice = bedChoiceByAlert[alert.id] || defaultBed;
 
                 return (
                   <div
@@ -785,6 +847,15 @@ export default function HospitalDashboard({ currentUser }) {
 
                     <h4>{alert.incidentType}</h4>
                     <p className="sos-desc">{alert.description}</p>
+                    <p>
+                      Hospital request: {activeOffer?.hospitalName || "No suitable hospital"} ·{" "}
+                      {alert.hospitalConfirmationStatus?.replaceAll("_", " ") || "not requested"}
+                    </p>
+                    {alert.triage && (
+                      <p>
+                        Triage: {alert.triage.severity} ({alert.triage.analysisMethod === "ai" ? "AI" : "rule-based fallback"})
+                      </p>
+                    )}
 
                     <div className="sos-meta-grid">
                       <span>
@@ -803,33 +874,30 @@ export default function HospitalDashboard({ currentUser }) {
                       className="sos-alert-actions"
                       onClick={(e) => e.stopPropagation()}
                     >
-                      <select
-                        className="bed-type-select"
-                        value={bedChoice}
-                        onChange={(e) =>
-                          setBedChoiceByAlert((prev) => ({
-                            ...prev,
-                            [alert.id]: e.target.value
-                          }))
-                        }
-                        disabled={isAssigned}
-                      >
-                        <option value="icu">Reserve ICU Bed</option>
-                        <option value="general">Reserve General Bed</option>
-                      </select>
-
                       <button
                         type="button"
                         className="primary-button accept-btn"
-                        disabled={!selectedHospital || acceptingId === alert.id || isAssigned}
+                        disabled={!canRespond || acceptingId === alert.id || isAssigned}
                         onClick={() => handleAcceptPatient(alert)}
                       >
                         {acceptingId === alert.id
-                          ? "Reserving..."
+                          ? "Processing..."
                           : isAssigned
-                          ? `Accepted (${alert.assignedHospital?.name || "Assigned"})`
-                          : "Accept Patient"}
+                          ? `Accepted (${alert.assignedHospital?.name || "Confirmed"})`
+                          : canRespond
+                            ? "Accept Admission"
+                            : "Waiting for selected hospital"}
                       </button>
+                      {canRespond && (
+                        <button
+                          type="button"
+                          className="outline-button"
+                          disabled={acceptingId === alert.id}
+                          onClick={() => handleRejectPatient(alert)}
+                        >
+                          Reject
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

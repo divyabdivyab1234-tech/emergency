@@ -4,7 +4,6 @@ import {
   Ambulance,
   Brain,
   HeartPulse,
-  Hospital,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -18,11 +17,10 @@ import "./App.css";
 import AIAssessment from "./components/AIAssessment";
 import AdminDashboard from "./components/AdminDashboard";
 import AmbulanceDashboard from "./components/AmbulanceDashboard";
-import AmbulanceTracking from "./components/AmbulanceTracking";
 import Auth from "./components/Auth";
 import Dashboard from "./components/Dashboard";
+import EmergencyProgress from "./components/EmergencyProgress";
 import HospitalDashboard from "./components/HospitalDashboard";
-import Hospitals from "./components/Hospitals";
 import MedicalProfile from "./components/MedicalProfile";
 import ReportEmergency from "./components/ReportEmergency";
 import { getCurrentLocation, submitEmergencyReport } from "./services/emergencyService";
@@ -53,7 +51,6 @@ function App() {
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notification, setNotification] = useState("");
   const [sosProcessing, setSosProcessing] = useState(false);
-  const [search, setSearch] = useState("");
   const [accidentLocation, setAccidentLocation] = useState(() => {
     try {
       return JSON.parse(sessionStorage.getItem("smartEmergency.accidentLocation"));
@@ -68,7 +65,6 @@ function App() {
       return null;
     }
   });
-  const [selectedHospital, setSelectedHospital] = useState(null);
   const [aiDraft, setAiDraft] = useState(null);
   const sosInProgressRef = useRef(false);
 
@@ -161,21 +157,19 @@ function App() {
       const report = await submitEmergencyReport({
         incidentType: "Emergency SOS",
         description: "Emergency SOS activated",
-        severity: "Severe",
         locationText: `GPS coordinates: ${location.latitude.toFixed(6)}, ${location.longitude.toFixed(6)}`,
         latitude: location.latitude,
         longitude: location.longitude
       });
 
       setSelectedEmergency(report);
-      setSelectedHospital(null);
       setAccidentLocation({
         latitude: report.latitude,
         longitude: report.longitude
       });
-      navigate("hospitals");
+      navigate("tracking");
       setNotification(
-        `Emergency report ${report.reportId} ${report.persisted ? "broadcast to responders" : "created"}. Find a nearby hospital.`
+        `Emergency ${report.reportId} recorded. Hospital selection and responder dispatch started automatically.`
       );
     } catch (error) {
       let message = "Unable to activate Emergency SOS. Please try again.";
@@ -213,23 +207,6 @@ function App() {
     setNotification("Signed out of your session.");
   };
 
-  const handleRequestAmbulance = ({ hospital, accidentLocation: origin }) => {
-    if (!selectedEmergency || !origin) {
-      setNotification("An emergency report and location are required.");
-      return;
-    }
-
-    const latitude = hospital.latitude ?? hospital.location?.latitude ?? hospital.location?.lat;
-    const longitude = hospital.longitude ?? hospital.location?.longitude ?? hospital.location?.lng;
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-      setNotification("This hospital does not have valid map coordinates.");
-      return;
-    }
-
-    setSelectedHospital({ ...hospital, latitude, longitude });
-    navigate("tracking");
-  };
-
   const renderPage = () => {
     switch (activePage) {
       case "admin":
@@ -247,35 +224,16 @@ function App() {
             onLocationCaptured={setAccidentLocation}
             onEmergencyGenerated={(report) => {
               setSelectedEmergency(report);
-              setSelectedHospital(null);
               setAccidentLocation({
                 latitude: report.latitude,
                 longitude: report.longitude
               });
-              navigate("hospitals");
+              navigate("tracking");
             }}
           />
         );
-      case "hospitals":
-        return (
-          <Hospitals
-            search={search}
-            setSearch={setSearch}
-            accidentLocation={accidentLocation}
-            selectedEmergency={selectedEmergency}
-            onRequestAmbulance={handleRequestAmbulance}
-          />
-        );
       case "tracking":
-        return (
-          <AmbulanceTracking
-            setNotification={setNotification}
-            currentUser={currentUser}
-            selectedHospital={selectedHospital}
-            selectedEmergency={selectedEmergency}
-            accidentLocation={accidentLocation}
-          />
-        );
+        return <EmergencyProgress emergency={selectedEmergency} />;
       case "profile":
         return (
           <MedicalProfile
@@ -327,8 +285,7 @@ function App() {
       ? [{ id: "ambulance", label: "Ambulance Dispatch", icon: Ambulance }]
       : []),
     { id: "report", label: "Report Emergency", icon: Siren },
-    { id: "hospitals", label: "Find Hospitals", icon: Hospital },
-    { id: "tracking", label: "Ambulance Tracking", icon: Ambulance },
+    { id: "tracking", label: "Emergency Status", icon: Ambulance },
     { id: "profile", label: "Medical Profile", icon: User },
     { id: "ai", label: "AI Assessment", icon: Brain }
   ];

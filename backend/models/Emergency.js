@@ -50,8 +50,50 @@ const emergencySchema = new mongoose.Schema(
     // Predicted by AI (Member 4) or set manually
     severity: {
       type: String,
-      enum: ["Critical", "Severe", "High", "Moderate", "Minor"],
+      enum: ["Low", "Medium", "High", "Critical", "Severe", "Moderate", "Minor"],
       default: "Moderate"
+    },
+    triage: {
+      severity: { type: String, enum: ["Low", "Medium", "High", "Critical"], default: "Medium" },
+      score: { type: Number, min: 0, max: 100, default: 50 },
+      summary: { type: String, default: "" },
+      requiredFacilities: { type: [String], default: ["Emergency Department"] },
+      analysisMethod: {
+        type: String,
+        enum: ["ai", "rule_based_fallback"],
+        default: "rule_based_fallback"
+      },
+      fallbackReason: { type: String, default: "" },
+      imageAnalyzed: { type: Boolean, default: false }
+    },
+    hospitalCandidates: [
+      {
+        hospitalId: { type: mongoose.Schema.Types.ObjectId, ref: "Hospital", required: true },
+        hospitalName: { type: String, required: true },
+        rank: { type: Number, required: true },
+        score: { type: Number, required: true },
+        distanceKm: { type: Number, required: true },
+        estimatedTravelMinutes: { type: Number, required: true },
+        travelTimeSource: { type: String, default: "distance_estimate" },
+        availabilitySource: { type: String, default: "staff_reported" },
+        status: {
+          type: String,
+          enum: ["pending", "requested", "accepted", "rejected", "unavailable"],
+          default: "pending"
+        }
+      }
+    ],
+    hospitalCandidateIndex: { type: Number, default: -1 },
+    hospitalConfirmationStatus: {
+      type: String,
+      enum: [
+        "not_requested",
+        "awaiting_response",
+        "confirmed",
+        "rejected_all",
+        "no_suitable_hospital"
+      ],
+      default: "not_requested"
     },
     // Life cycle status of the emergency
     status: {
@@ -60,6 +102,7 @@ const emergencySchema = new mongoose.Schema(
         "pending",
         "assigned",
         "en_route",
+        "awaiting_ambulance",
         "hospital_admitted",
         "resolved",
         "cancelled"
@@ -76,10 +119,28 @@ const emergencySchema = new mongoose.Schema(
       ref: "Ambulance",
       default: null
     },
+    ambulanceRequestId: { type: String, default: "" },
+    estimatedArrivalMinutes: { type: Number, min: 0, default: null },
+    assignedPoliceStation: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "PoliceStation",
+      default: null
+    },
+    policeAlert: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "PoliceAlert",
+      default: null
+    },
+    policeStatus: {
+      type: String,
+      default: ""
+    },
     victimProfile: {
+      age: { type: Number, min: 0, max: 130, default: null },
       bloodGroup: { type: String, default: "" },
       allergies: { type: String, default: "" },
-      familyPhone: { type: String, default: "" }
+      familyPhone: { type: String, default: "" },
+      medicalConditions: { type: String, default: "" }
     }
   },
   {

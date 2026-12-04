@@ -8,57 +8,11 @@ import {
 } from "lucide-react";
 import { assessEmergencySeverity } from "../services/emergencyService";
 
-const localFallbackAssessment = (description) => {
-  const text = description.toLowerCase();
-  if (
-    text.includes("unconscious") ||
-    text.includes("severe bleeding") ||
-    text.includes("not breathing") ||
-    text.includes("chest pain") ||
-    text.includes("critical")
-  ) {
-    return {
-      severity: "Critical",
-      score: 90,
-      summary: "Immediate emergency medical assistance is recommended.",
-      recommendedFacilities: ["Emergency Department", "ICU", "Trauma Care", "Ambulance"],
-      firstAidSteps: [
-        "Activate Emergency SOS immediately and keep the airway clear.",
-        "Apply direct pressure if there is active bleeding."
-      ]
-    };
-  }
-  if (
-    text.includes("fracture") ||
-    text.includes("injury") ||
-    text.includes("accident") ||
-    text.includes("pain")
-  ) {
-    return {
-      severity: "High",
-      score: 70,
-      summary: "The situation may require urgent medical attention.",
-      recommendedFacilities: ["Emergency Department", "Trauma Care", "Ambulance"],
-      firstAidSteps: [
-        "Keep the scene safe and avoid moving injured limbs unnecessarily."
-      ]
-    };
-  }
-  return {
-    severity: "Moderate",
-    score: 45,
-    summary: "Medical attention may be required depending on the situation.",
-    recommendedFacilities: ["Emergency Department"],
-    firstAidSteps: [
-      "Keep the patient calm and monitor symptoms."
-    ]
-  };
-};
-
 function AIAssessment({ setNotification, onReportFromAI }) {
   const [description, setDescription] = useState("");
   const [assessment, setAssessment] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
 
   const handleAssessment = async (e) => {
     e.preventDefault();
@@ -70,15 +24,19 @@ function AIAssessment({ setNotification, onReportFromAI }) {
 
     setLoading(true);
     setAssessment(null);
+    setError("");
 
     try {
       const result = await assessEmergencySeverity(description.trim());
       setAssessment(result);
-      setNotification("Emergency severity assessment completed.");
-    } catch {
-      const fallback = localFallbackAssessment(description.trim());
-      setAssessment(fallback);
-      setNotification("Emergency severity assessment completed (offline mode).");
+      setNotification(
+        result.analysisMethod === "ai"
+          ? "AI emergency severity assessment completed."
+          : "Rule-based fallback assessment completed."
+      );
+    } catch (assessmentError) {
+      setError(assessmentError.message || "Unable to assess this emergency.");
+      setNotification("Emergency assessment failed.");
     } finally {
       setLoading(false);
     }
@@ -110,6 +68,7 @@ function AIAssessment({ setNotification, onReportFromAI }) {
 
       {/* Assessment Form */}
       <form className="content-card" onSubmit={handleAssessment}>
+        {error && <div className="responder-toast error" role="alert">{error}</div>}
         <div className="form-group">
           <label>Emergency Description</label>
           <textarea
@@ -155,11 +114,11 @@ function AIAssessment({ setNotification, onReportFromAI }) {
 
           <p>{assessment.summary}</p>
 
-          {assessment.recommendedFacilities?.length > 0 && (
+          {assessment.requiredFacilities?.length > 0 && (
             <div className="assessment-meta-block">
               <h4>Recommended Hospital Capabilities</h4>
               <div className="facility-chip-row">
-                {assessment.recommendedFacilities.map((fac) => (
+                {assessment.requiredFacilities.map((fac) => (
                   <span key={fac} className="facility-tag">
                     {fac}
                   </span>
@@ -168,16 +127,13 @@ function AIAssessment({ setNotification, onReportFromAI }) {
             </div>
           )}
 
-          {assessment.firstAidSteps?.length > 0 && (
-            <div className="assessment-meta-block">
-              <h4>Immediate First-Aid Guidance</h4>
-              <ul className="first-aid-list">
-                {assessment.firstAidSteps.map((step) => (
-                  <li key={step}>{step}</li>
-                ))}
-              </ul>
-            </div>
-          )}
+          <div className="assessment-note">
+            <span>
+              Method: {assessment.analysisMethod === "ai" ? "AI service" : "rule-based fallback"}
+              {assessment.fallbackReason ? ` — ${assessment.fallbackReason}` : ""}
+              {assessment.imageAnalyzed ? " · Uploaded image analyzed" : ""}
+            </span>
+          </div>
 
           {onReportFromAI && (
             <button
@@ -185,8 +141,7 @@ function AIAssessment({ setNotification, onReportFromAI }) {
               className="primary-button"
               onClick={() =>
                 onReportFromAI({
-                  description: description.trim(),
-                  severity: severityLabel === "High" ? "Severe" : severityLabel,
+                  description: description.trim()
                 })
               }
             >

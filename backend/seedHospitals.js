@@ -23,6 +23,7 @@ const hospitals = [
 
     emergencyDepartment: true,
     traumaCenter: true,
+    availabilitySource: "sample",
     ambulanceAvailable: true,
     bloodBank: true,
     oxygenAvailable: true,
@@ -62,6 +63,7 @@ const hospitals = [
 
     emergencyDepartment: true,
     traumaCenter: false,
+    availabilitySource: "sample",
     ambulanceAvailable: true,
     bloodBank: true,
     oxygenAvailable: true,
@@ -101,6 +103,7 @@ const hospitals = [
 
     emergencyDepartment: true,
     traumaCenter: true,
+    availabilitySource: "sample",
     ambulanceAvailable: false,
     bloodBank: true,
     oxygenAvailable: false,

@@ -1,7 +1,6 @@
 import React from "react";
 import {
   Siren,
-  Hospital,
   Ambulance,
   Brain,
   MapPin,
@@ -85,23 +84,6 @@ function Dashboard({
           <p>
             Report an accident or emergency
             situation.
-          </p>
-        </button>
-
-
-        <button
-          className="quick-card quick-card-hospitals"
-          onClick={() => navigate("hospitals")}
-        >
-          <div className="quick-icon quick-icon-hospitals">
-            <Hospital size={26} />
-          </div>
-
-          <h3>Find Hospitals</h3>
-
-          <p>
-            Find nearby hospitals and
-            available facilities.
           </p>
         </button>
 

@@ -25,7 +25,6 @@ const getHospitalFacilities = (hospital) => ({
     hospital.emergencyDepartment ||
     hospital.facilities?.emergency ||
     hospital.availability?.emergency ||
-    hospital.status === "Online" ||
     false,
   icu:
     hospital.facilities?.icu ||
@@ -56,8 +55,8 @@ const normalizeHospitalDoc = (hospital) => {
   const address = document.address || document.location?.address || "";
   const city = document.city || document.location?.city || "Bengaluru";
   const facilities = getHospitalFacilities(document);
-  const icuAvailable = document.icuBeds?.available ?? document.availability?.icuBeds ?? 0;
-  const generalAvailable = document.generalBeds?.available ?? document.availability?.traumaBeds ?? 0;
+  const icuAvailable = document.icuBeds?.available ?? document.availability?.icuBeds ?? null;
+  const generalAvailable = document.generalBeds?.available ?? document.availability?.traumaBeds ?? null;
 
   return {
     ...document,
@@ -75,11 +74,11 @@ const normalizeHospitalDoc = (hospital) => {
       longitude: lng
     },
     icuBeds: {
-      total: document.icuBeds?.total ?? Math.max(icuAvailable, 20),
+      total: document.icuBeds?.total ?? null,
       available: icuAvailable
     },
     generalBeds: {
-      total: document.generalBeds?.total ?? Math.max(generalAvailable, 60),
+      total: document.generalBeds?.total ?? null,
       available: generalAvailable
     },
     facilities: {
@@ -89,9 +88,10 @@ const normalizeHospitalDoc = (hospital) => {
     availability: {
       emergency: facilities.emergency,
       icuBeds: icuAvailable,
-      ventilators: document.availability?.ventilators ?? (facilities.ventilator ? 4 : 0),
+      ventilators: document.availability?.ventilators ?? null,
       traumaBeds: document.availability?.traumaBeds ?? generalAvailable
     },
+    availabilitySource: document.availabilitySource || "unknown",
     isAvailable: document.status !== "Offline" && document.status !== "Full" && document.isAvailable !== false
   };
 };
@@ -717,8 +717,22 @@ router.patch("/:id/availability", async (req, res) => {
     }
 
     const incoming = req.body.availability || req.body || {};
+    for (const key of ["emergency", "traumaCare"]) {
+      if (incoming[key] !== undefined && typeof incoming[key] !== "boolean") {
+        return res.status(400).json({
+          success: false,
+          message: `${key} availability must be a boolean`
+        });
+      }
+    }
     if (incoming.emergency !== undefined) {
       hospital.availability.emergency = Boolean(incoming.emergency);
+      hospital.emergencyDepartment = incoming.emergency;
+      hospital.facilities.emergency = incoming.emergency;
+    }
+    if (incoming.traumaCare !== undefined) {
+      hospital.traumaCenter = incoming.traumaCare;
+      hospital.facilities.traumaCare = incoming.traumaCare;
     }
     if (incoming.icuBeds !== undefined) {
       hospital.availability.icuBeds = Math.max(0, Number(incoming.icuBeds) || 0);
@@ -728,6 +742,14 @@ router.patch("/:id/availability", async (req, res) => {
     }
     if (incoming.traumaBeds !== undefined) {
       hospital.availability.traumaBeds = Math.max(0, Number(incoming.traumaBeds) || 0);
+    }
+    if (
+      incoming.emergency !== undefined ||
+      incoming.traumaCare !== undefined ||
+      incoming.icuBeds !== undefined ||
+      incoming.traumaBeds !== undefined
+    ) {
+      hospital.availabilitySource = "staff_reported";
     }
 
     await hospital.save();

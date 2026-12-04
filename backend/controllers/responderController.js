@@ -4,6 +4,12 @@ const Ambulance = require("../models/Ambulance");
 const Emergency = require("../models/Emergency");
 const AmbulanceRequest = require("../models/ambulanceRequest");
 const hospitalRoutes = require("../routes/hospitalRoutes");
+const { randomUUID } = require("crypto");
+const {
+  distanceKm,
+  emitEmergencyUpdate,
+  selectNextHospital
+} = require("../services/hospitalDispatchService");
 
 const AMBULANCE_STATUS_MAP = {
   available: { ambulanceStatus: "Available", emergencyStatus: null, clearEmergency: true },
@@ -126,6 +132,28 @@ exports.updateHospitalBeds = async (req, res) => {
     }
 
     const body = req.body || {};
+    const facilityFields = {
+      emergencyDepartment: body.emergencyDepartment,
+      traumaCenter: body.traumaCenter
+    };
+    if (
+      facilityFields.emergencyDepartment !== undefined &&
+      typeof facilityFields.emergencyDepartment !== "boolean"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Emergency Department availability must be a boolean."
+      });
+    }
+    if (
+      facilityFields.traumaCenter !== undefined &&
+      typeof facilityFields.traumaCenter !== "boolean"
+    ) {
+      return res.status(400).json({
+        success: false,
+        message: "Trauma Care availability must be a boolean."
+      });
+    }
     const icuAvailable = parseNonNegativeInt(
       body.icuAvailable ?? body.icuBeds?.available ?? body.icuBedsAvailable
     );
@@ -168,6 +196,25 @@ exports.updateHospitalBeds = async (req, res) => {
       hospital.generalBeds.available = generalAvailable;
     }
 
+    if (facilityFields.emergencyDepartment !== undefined) {
+      hospital.emergencyDepartment = facilityFields.emergencyDepartment;
+      hospital.facilities.emergency = facilityFields.emergencyDepartment;
+      hospital.availability.emergency = facilityFields.emergencyDepartment;
+    }
+    if (facilityFields.traumaCenter !== undefined) {
+      hospital.traumaCenter = facilityFields.traumaCenter;
+      hospital.facilities.traumaCare = facilityFields.traumaCenter;
+    }
+    if (
+      icuAvailable !== null ||
+      generalAvailable !== null ||
+      facilityFields.emergencyDepartment !== undefined ||
+      facilityFields.traumaCenter !== undefined
+    ) {
+      hospital.availabilitySource = "staff_reported";
+    }
+    hospital.facilities.icu = (hospital.icuBeds.available || 0) > 0;
+
     if (body.status && ["Online", "Full", "Offline"].includes(body.status)) {
       hospital.status = body.status;
     } else if (hospital.status !== "Offline") {
@@ -185,6 +232,7 @@ exports.updateHospitalBeds = async (req, res) => {
         icuBeds: hospital.icuBeds,
         generalBeds: hospital.generalBeds,
         status: hospital.status,
+        availabilitySource: hospital.availabilitySource,
         updatedAt: new Date().toISOString()
       });
     }
@@ -198,6 +246,301 @@ exports.updateHospitalBeds = async (req, res) => {
     return res.status(500).json({
       success: false,
       message: "Failed to update hospital beds.",
+      error: error.message
+    });
+  }
+};
+
+exports.respondToHospitalRequest = async (req, res) => {
+  try {
+    const { id: hospitalId } = req.params;
+    const { emergencyId, decision } = req.body || {};
+    if (!isValidObjectId(hospitalId) || !isValidObjectId(emergencyId)) {
+      return res.status(400).json({
+        success: false,
+        message: "Valid hospital and emergency IDs are required."
+      });
+    }
+    if (!["accept", "reject"].includes(decision)) {
+      return res.status(400).json({
+        success: false,
+        message: "Decision must be accept or reject."
+      });
+    }
+
+    const emergency = await Emergency.findById(emergencyId);
+    if (!emergency) {
+      return res.status(404).json({ success: false, message: "Emergency not found." });
+    }
+    const candidate = emergency.hospitalCandidates[emergency.hospitalCandidateIndex];
+    if (
+      emergency.hospitalConfirmationStatus !== "awaiting_response" ||
+      !candidate ||
+      candidate.status !== "requested" ||
+      candidate.hospitalId.toString() !== hospitalId
+    ) {
+      return res.status(409).json({
+        success: false,
+        message: "This hospital does not have the active admission request."
+      });
+    }
+
+    if (decision === "reject") {
+      await selectNextHospital(emergency, req.io, "rejected");
+      return res.status(200).json({
+        success: true,
+        message:
+          emergency.hospitalConfirmationStatus === "awaiting_response"
+            ? "Hospital declined. The next suitable hospital has been contacted."
+            : "Hospital declined. No other suitable hospital is available.",
+        emergency
+      });
+    }
+
+    const hospital = await Hospital.findById(hospitalId);
+    if (!hospital) {
+      await selectNextHospital(emergency, req.io, "unavailable");
+      return res.status(409).json({
+        success: false,
+        message: "Hospital record is unavailable. The next candidate has been contacted."
+      });
+    }
+
+    const requiresIcu = emergency.triage?.requiredFacilities?.includes("ICU");
+    const requiredFacilities = emergency.triage?.requiredFacilities || [];
+    const acceptedAvailabilitySources =
+      process.env.ALLOW_SAMPLE_HOSPITALS === "true"
+        ? ["staff_reported", "sample"]
+        : ["staff_reported"];
+    const stillSuitable =
+      acceptedAvailabilitySources.includes(hospital.availabilitySource) &&
+      hospital.status === "Online" &&
+      (hospital.facilities?.emergency === true || hospital.emergencyDepartment === true) &&
+      (!requiresIcu ||
+        ((hospital.icuBeds?.available || 0) > 0 &&
+          (hospital.facilities?.icu === true || (hospital.icuBeds?.total || 0) > 0))) &&
+      (!requiredFacilities.includes("Trauma Care") ||
+        hospital.facilities?.traumaCare === true ||
+        hospital.traumaCenter === true) &&
+      (!requiredFacilities.includes("Ventilator") || hospital.facilities?.ventilator === true);
+    if (!stillSuitable) {
+      await selectNextHospital(emergency, req.io, "unavailable");
+      return res.status(409).json({
+        success: false,
+        message: "Required facilities or verified availability changed. The next candidate has been contacted."
+      });
+    }
+
+    const bedField = requiresIcu ? "icuBeds.available" : "generalBeds.available";
+    const availabilityField = requiresIcu ? "availability.icuBeds" : "availability.traumaBeds";
+    const reservedHospital = await Hospital.findOneAndUpdate(
+      {
+        _id: hospital._id,
+        status: "Online",
+        availabilitySource: { $in: acceptedAvailabilitySources },
+        [bedField]: { $gt: 0 }
+      },
+      {
+        $inc: {
+          [bedField]: -1,
+          [availabilityField]: -1
+        }
+      },
+      { new: true }
+    );
+    if (!reservedHospital) {
+      await selectNextHospital(emergency, req.io, "unavailable");
+      return res.status(409).json({
+        success: false,
+        message: "The required bed is no longer available. The next candidate has been contacted."
+      });
+    }
+
+    if (
+      (reservedHospital.icuBeds?.available || 0) === 0 &&
+      (reservedHospital.generalBeds?.available || 0) === 0
+    ) {
+      reservedHospital.status = "Full";
+      await reservedHospital.save();
+    }
+    hospitalRoutes.clearNearbyCache?.();
+
+    const acceptedEmergency = await Emergency.findOneAndUpdate(
+      {
+        _id: emergency._id,
+        hospitalCandidateIndex: emergency.hospitalCandidateIndex,
+        hospitalConfirmationStatus: "awaiting_response",
+        hospitalCandidates: {
+          $elemMatch: { hospitalId: hospital._id, status: "requested" }
+        }
+      },
+      {
+        $set: {
+          assignedHospital: hospital._id,
+          status: "assigned",
+          hospitalConfirmationStatus: "confirmed",
+          "hospitalCandidates.$.status": "accepted"
+        }
+      },
+      { new: true }
+    );
+    if (!acceptedEmergency) {
+      const rollbackPath = requiresIcu ? "icuBeds.available" : "generalBeds.available";
+      const rollbackAvailability = requiresIcu ? "availability.icuBeds" : "availability.traumaBeds";
+      await Hospital.updateOne(
+        { _id: hospital._id },
+        { $inc: { [rollbackPath]: 1, [rollbackAvailability]: 1 } }
+      );
+      return res.status(409).json({
+        success: false,
+        message: "This hospital request has already been handled."
+      });
+    }
+
+    const ambulanceCandidates = await Ambulance.find({
+      status: "Available",
+      availabilitySource: {
+        $in:
+          process.env.ALLOW_SAMPLE_AMBULANCES === "true"
+            ? ["staff_reported", "sample"]
+            : ["staff_reported"]
+      },
+      "currentLocation.lat": { $ne: null },
+      "currentLocation.lng": { $ne: null }
+    }).select("_id vehicleNumber driverName driverPhone currentLocation");
+    const locatedAmbulances = ambulanceCandidates.filter(
+      (candidateAmbulance) =>
+        Number.isFinite(candidateAmbulance.currentLocation?.lat) &&
+        candidateAmbulance.currentLocation.lat >= -90 &&
+        candidateAmbulance.currentLocation.lat <= 90 &&
+        Number.isFinite(candidateAmbulance.currentLocation?.lng) &&
+        candidateAmbulance.currentLocation.lng >= -180 &&
+        candidateAmbulance.currentLocation.lng <= 180
+    );
+    locatedAmbulances.sort((a, b) => {
+      const distA = distanceKm(
+        emergency.location.lat,
+        emergency.location.lng,
+        a.currentLocation.lat,
+        a.currentLocation.lng
+      );
+      const distB = distanceKm(
+        emergency.location.lat,
+        emergency.location.lng,
+        b.currentLocation.lat,
+        b.currentLocation.lng
+      );
+      return distA - distB;
+    });
+
+    let ambulance = null;
+    for (const candidateAmbulance of locatedAmbulances) {
+      ambulance = await Ambulance.findOneAndUpdate(
+        { _id: candidateAmbulance._id, status: "Available" },
+        { $set: { status: "EnRoute", currentEmergency: acceptedEmergency._id } },
+        { new: true }
+      );
+      if (ambulance) break;
+    }
+
+    let request = null;
+    let arrivalMinutes = null;
+    if (ambulance) {
+      const hospitalLat = reservedHospital.location.lat ?? reservedHospital.location.latitude;
+      const hospitalLng = reservedHospital.location.lng ?? reservedHospital.location.longitude;
+      arrivalMinutes = Math.max(
+        1,
+        Math.ceil(
+          (distanceKm(
+            ambulance.currentLocation.lat,
+            ambulance.currentLocation.lng,
+            emergency.location.lat,
+            emergency.location.lng
+          ) /
+            30) *
+            60
+        )
+      );
+      request = await AmbulanceRequest.create({
+        requestId: `AR-${randomUUID()}`,
+        reportId: acceptedEmergency.reportId,
+        emergencyId: acceptedEmergency._id,
+        hospitalId: hospital._id.toString(),
+        hospitalName: hospital.name,
+        hospitalLatitude: hospitalLat,
+        hospitalLongitude: hospitalLng,
+        accidentLatitude: emergency.location.lat,
+        accidentLongitude: emergency.location.lng,
+        ambulanceId: ambulance.vehicleNumber,
+        vehicleNumber: ambulance.vehicleNumber,
+        status: "EN_ROUTE",
+        currentLatitude: ambulance.currentLocation.lat,
+        currentLongitude: ambulance.currentLocation.lng,
+        lastUpdated: new Date()
+      });
+      acceptedEmergency.assignedAmbulance = ambulance._id;
+      acceptedEmergency.ambulanceRequestId = request.requestId;
+      acceptedEmergency.estimatedArrivalMinutes = arrivalMinutes;
+      acceptedEmergency.status = "en_route";
+      await acceptedEmergency.save();
+    } else {
+      acceptedEmergency.status = "awaiting_ambulance";
+      await acceptedEmergency.save();
+      req.io?.to("admin_room").emit("ambulance_unavailable", {
+        emergencyId: acceptedEmergency._id.toString(),
+        reportId: acceptedEmergency.reportId,
+        hospitalName: hospital.name,
+        message: "No verified available ambulance could be assigned."
+      });
+    }
+
+    if (req.io) {
+      req.io.emit("hospital_beds_updated", {
+        hospitalId: reservedHospital._id,
+        name: reservedHospital.name,
+        icuBeds: reservedHospital.icuBeds,
+        generalBeds: reservedHospital.generalBeds,
+        status: reservedHospital.status,
+        availabilitySource: reservedHospital.availabilitySource,
+        updatedAt: new Date().toISOString()
+      });
+      emitEmergencyUpdate(req.io, acceptedEmergency, {
+        hospitalId: hospital._id.toString(),
+        hospitalName: hospital.name,
+        hospitalConfirmationStatus: "confirmed",
+        ambulanceId: ambulance?._id.toString() || null,
+        vehicleNumber: ambulance?.vehicleNumber || "",
+        ambulanceStatus: ambulance ? "EnRoute" : "Unavailable",
+        requestId: request?.requestId || "",
+        estimatedArrivalMinutes: arrivalMinutes,
+        eta: arrivalMinutes ? `${arrivalMinutes} mins` : "",
+        message: ambulance
+          ? "Hospital accepted the admission request; nearest available ambulance dispatched."
+          : "Hospital accepted the admission request, but no available ambulance was found."
+      });
+      if (request) {
+        req.io.to("ambulance_room").emit("ambulance:request:created", request);
+        req.io.to("admin_room").emit("ambulance:request:created", request);
+        req.io.to("hospital_room").emit("ambulance:request:created", request);
+        req.io.to(`emergency_${acceptedEmergency._id}`).emit("ambulance:request:created", request);
+      }
+    }
+
+    return res.status(200).json({
+      success: true,
+      message: ambulance
+        ? `Admission confirmed at ${hospital.name}; ambulance ${ambulance.vehicleNumber} dispatched.`
+        : `Admission confirmed at ${hospital.name}; no verified available ambulance was found.`,
+      hospital: reservedHospital,
+      emergency: acceptedEmergency,
+      ambulance,
+      request
+    });
+  } catch (error) {
+    console.error("Hospital admission response failed:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to process the hospital admission response.",
       error: error.message
     });
   }
@@ -223,6 +566,38 @@ exports.acceptPatient = async (req, res) => {
         success: false,
         message: "Hospital not found."
       });
+    }
+
+    let assignedAmb = null;
+    if (ambulanceId) {
+      if (isValidObjectId(ambulanceId)) {
+        assignedAmb = await Ambulance.findById(ambulanceId);
+      } else {
+        assignedAmb = await Ambulance.findOne({ vehicleNumber: ambulanceId });
+      }
+
+      const sampleAmbulancesAllowed = process.env.ALLOW_SAMPLE_AMBULANCES === "true";
+      const hasKnownLocation =
+        Number.isFinite(assignedAmb?.currentLocation?.lat) &&
+        assignedAmb.currentLocation.lat >= -90 &&
+        assignedAmb.currentLocation.lat <= 90 &&
+        Number.isFinite(assignedAmb?.currentLocation?.lng) &&
+        assignedAmb.currentLocation.lng >= -180 &&
+        assignedAmb.currentLocation.lng <= 180;
+      if (!assignedAmb) {
+        return res.status(404).json({ success: false, message: "Ambulance not found." });
+      }
+      if (
+        assignedAmb.status !== "Available" ||
+        (assignedAmb.availabilitySource !== "staff_reported" &&
+          !(sampleAmbulancesAllowed && assignedAmb.availabilitySource === "sample")) ||
+        !hasKnownLocation
+      ) {
+        return res.status(409).json({
+          success: false,
+          message: "The selected ambulance is not verified available or has no valid GPS position."
+        });
+      }
     }
 
     const useIcu = bedType === "icu";
@@ -251,19 +626,6 @@ exports.acceptPatient = async (req, res) => {
 
     await hospital.save();
     hospitalRoutes.clearNearbyCache?.();
-
-    // Find or auto-assign an ambulance unit
-    let assignedAmb = null;
-    if (ambulanceId && isValidObjectId(ambulanceId)) {
-      assignedAmb = await Ambulance.findById(ambulanceId);
-    } else if (ambulanceId) {
-      assignedAmb = await Ambulance.findOne({ vehicleNumber: ambulanceId });
-    }
-    if (!assignedAmb) {
-      assignedAmb =
-        (await Ambulance.findOne({ hospital: hospital._id, status: "Available" })) ||
-        (await Ambulance.findOne({ status: "Available" }));
-    }
 
     let updatedEmergency = null;
     if (emergencyId && isValidObjectId(emergencyId)) {
@@ -314,14 +676,12 @@ exports.acceptPatient = async (req, res) => {
         status: { $in: ["REQUESTED", "ACCEPTED", "ASSIGNED"] }
       }).sort({ createdAt: -1 });
 
-      if (matchingReq) {
+      if (matchingReq && assignedAmb) {
         matchingReq.status = "EN_ROUTE";
-        matchingReq.ambulanceId = assignedAmb?.vehicleNumber || "KA-01-EM-1081";
-        matchingReq.vehicleNumber = assignedAmb?.vehicleNumber || "KA-01-EM-1081";
-        matchingReq.currentLatitude =
-          assignedAmb?.currentLocation?.lat ?? hospital.location?.lat ?? matchingReq.hospitalLatitude;
-        matchingReq.currentLongitude =
-          assignedAmb?.currentLocation?.lng ?? hospital.location?.lng ?? matchingReq.hospitalLongitude;
+        matchingReq.ambulanceId = assignedAmb.vehicleNumber;
+        matchingReq.vehicleNumber = assignedAmb.vehicleNumber;
+        matchingReq.currentLatitude = assignedAmb.currentLocation.lat;
+        matchingReq.currentLongitude = assignedAmb.currentLocation.lng;
         matchingReq.lastUpdated = new Date();
         updatedRequest = await matchingReq.save();
       }
@@ -346,7 +706,7 @@ exports.acceptPatient = async (req, res) => {
         ambulanceId: assignedAmb?._id?.toString() || null,
         vehicleNumber: assignedAmb?.vehicleNumber || "",
         bedReserved: useIcu ? "ICU" : "General",
-        eta: eta || "8 mins",
+        eta: eta || null,
         timestamp: new Date().toISOString()
       };
 
@@ -428,7 +788,14 @@ exports.updateAmbulanceStatus = async (req, res) => {
     if (nextLat !== undefined && nextLng !== undefined) {
       const parsedLat = Number(nextLat);
       const parsedLng = Number(nextLng);
-      if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
+      if (
+        !Number.isFinite(parsedLat) ||
+        parsedLat < -90 ||
+        parsedLat > 90 ||
+        !Number.isFinite(parsedLng) ||
+        parsedLng < -180 ||
+        parsedLng > 180
+      ) {
         return res.status(400).json({
           success: false,
           message: "GPS coordinates lat and lng must be valid numbers."
@@ -448,6 +815,9 @@ exports.updateAmbulanceStatus = async (req, res) => {
 
     if (mapped) {
       ambulance.status = mapped.ambulanceStatus;
+      if (mapped.ambulanceStatus === "Available") {
+        ambulance.availabilitySource = "staff_reported";
+      }
       if (mapped.clearEmergency) {
         ambulance.currentEmergency = null;
       }

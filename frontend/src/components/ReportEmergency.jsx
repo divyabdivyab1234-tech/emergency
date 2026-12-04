@@ -24,13 +24,13 @@ function ReportEmergency({
 
   const [imageName, setImageName] =
     useState("");
+  const [imageData, setImageData] =
+    useState("");
 
   const [location, setLocation] =
     useState(null);
   const [locationText, setLocationText] =
     useState("");
-  const [severity, setSeverity] =
-    useState(() => aiDraft?.severity || "Severe");
   const [submitting, setSubmitting] =
     useState(false);
 
@@ -106,8 +106,7 @@ function ReportEmergency({
       report = await submitEmergencyReport({
         incidentType,
         description,
-        severity,
-        photoUrl: imageName,
+        photoUrl: imageData,
         locationText: locationText.trim(),
         latitude: reportLocation.latitude,
         longitude: reportLocation.longitude,
@@ -126,7 +125,7 @@ function ReportEmergency({
     onEmergencyGenerated?.(report);
     setNotification(
       report.persisted
-        ? "Emergency report saved & responders alerted. Finding nearby hospitals."
+        ?         `Emergency ${report.reportId} created. Automatic hospital and responder dispatch started.`
         : "Emergency report generated. Finding nearby hospitals."
     );
   };
@@ -212,18 +211,6 @@ function ReportEmergency({
 
           </select>
 
-        </div>
-
-        <div className="form-group">
-          <label>Severity</label>
-          <select
-            value={severity}
-            onChange={(event) => setSeverity(event.target.value)}
-          >
-            <option value="Critical">Critical</option>
-            <option value="Severe">Severe</option>
-            <option value="Moderate">Moderate</option>
-          </select>
         </div>
 
         {/* Description */}
@@ -320,7 +307,25 @@ function ReportEmergency({
                   e.target.files?.[0];
 
                 if (file) {
-                  setImageName(file.name);
+                  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+                    setNotification("Choose a PNG, JPEG, or WebP image.");
+                    e.target.value = "";
+                    return;
+                  }
+                  if (file.size > 5 * 1024 * 1024) {
+                    setNotification("Emergency images must be smaller than 5 MB.");
+                    e.target.value = "";
+                    return;
+                  }
+                  const reader = new FileReader();
+                  reader.onload = () => {
+                    if (typeof reader.result === "string") {
+                      setImageName(file.name);
+                      setImageData(reader.result);
+                    }
+                  };
+                  reader.onerror = () => setNotification("Unable to read the selected image.");
+                  reader.readAsDataURL(file);
                 }
               }}
             />
@@ -338,7 +343,7 @@ function ReportEmergency({
         >
           <Send size={19} />
 
-          {submitting ? "Submitting Report..." : "Submit Emergency Report"}
+          {submitting ? "Sending SOS..." : "Send SOS & Automatically Dispatch"}
         </button>
 
       </form>

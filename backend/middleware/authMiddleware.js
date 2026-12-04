@@ -43,5 +43,6 @@ const requireRole = (...roles) => {
 module.exports = {
   verifyToken,
   requireRole,
-  requireAdmin: requireRole("admin")
+  requireAdmin: requireRole("admin"),
+  requirePolice: requireRole("police", "admin")
 };

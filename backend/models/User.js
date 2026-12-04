@@ -21,7 +21,7 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ["witness", "hospital", "admin", "ambulance"],
+      enum: ["witness", "user", "hospital", "admin", "ambulance", "police"],
       default: "witness"
     },
     phone: {
@@ -54,6 +54,15 @@ const userSchema = new mongoose.Schema(
     },
     // Optional details if role is hospital
     hospitalName: {
+      type: String,
+      default: ""
+    },
+    // Optional details if role is police
+    policeStationName: {
+      type: String,
+      default: ""
+    },
+    stationId: {
       type: String,
       default: ""
     }

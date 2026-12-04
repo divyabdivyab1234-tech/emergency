@@ -6,6 +6,7 @@ const {
   getResponderAmbulances,
   getResponderEmergencies,
   updateHospitalBeds,
+  respondToHospitalRequest,
   acceptPatient,
   updateAmbulanceStatus
 } = require("../controllers/responderController");
@@ -51,6 +52,15 @@ router.patch(
   "/hospital/:id/beds",
   requireResponderIfAuthenticated("hospital", "admin"),
   updateHospitalBeds
+);
+
+router.post(
+  "/hospital/:id/emergencies/:emergencyId/response",
+  requireResponderIfAuthenticated("hospital", "admin"),
+  (req, res, next) => {
+    req.body = { ...(req.body || {}), emergencyId: req.params.emergencyId };
+    return respondToHospitalRequest(req, res, next);
+  }
 );
 
 router.post(

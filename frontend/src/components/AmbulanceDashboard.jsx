@@ -73,16 +73,15 @@ export default function AmbulanceDashboard({ currentUser }) {
   const [ambulances, setAmbulances] = useState([]);
   const [selectedAmbulanceId, setSelectedAmbulanceId] = useState("");
   const [emergencies, setEmergencies] = useState([]);
-  const [hospitals, setHospitals] = useState([]);
   const [ambulanceRequests, setAmbulanceRequests] = useState([]);
   const [selectedEmergencyId, setSelectedEmergencyId] = useState("");
 
   const [tripStatus, setTripStatus] = useState("Available");
   const [gps, setGps] = useState({
-    lat: 12.965,
-    lng: 77.602,
-    speed: 0,
-    heading: 0,
+    lat: null,
+    lng: null,
+    speed: null,
+    heading: null,
     lastBroadcast: ""
   });
 
@@ -98,7 +97,9 @@ export default function AmbulanceDashboard({ currentUser }) {
   const simTickRef = useRef(0);
   const gpsRef = useRef(gps);
   const socketRef = useRef(null);
+  const ambulancesRef = useRef([]);
   const driverNameRef = useRef(currentUser?.name || "Ambulance Driver");
+  const gpsSyncErrorRef = useRef(false);
   const simContextRef = useRef({
     tripStatus: "Available",
     targetHospital: null,
@@ -116,6 +117,10 @@ export default function AmbulanceDashboard({ currentUser }) {
   );
 
   useEffect(() => {
+    ambulancesRef.current = ambulances;
+  }, [ambulances]);
+
+  useEffect(() => {
     driverNameRef.current =
       selectedAmbulance?.driverName || currentUser?.name || "Ambulance Driver";
   }, [currentUser?.name, selectedAmbulance?.driverName]);
@@ -126,7 +131,7 @@ export default function AmbulanceDashboard({ currentUser }) {
     if (selectedAmbulance?.currentEmergency) {
       return normalizeEmergencyAlert(selectedAmbulance.currentEmergency, gps);
     }
-    return emergencies[0] || null;
+    return null;
   }, [emergencies, gps, selectedAmbulance, selectedEmergencyId]);
 
   const activeRequest = useMemo(() => {
@@ -155,8 +160,8 @@ export default function AmbulanceDashboard({ currentUser }) {
       };
     }
     if (selectedAmbulance?.hospital?.name) return selectedAmbulance.hospital;
-    return hospitals[0] || null;
-  }, [activeEmergency, activeRequest, hospitals, selectedAmbulance]);
+    return null;
+  }, [activeEmergency, activeRequest, selectedAmbulance]);
 
   const showFeedback = (type, text) => {
     setFeedback({ type, text });
@@ -168,17 +173,14 @@ export default function AmbulanceDashboard({ currentUser }) {
   const loadFleetData = useCallback(async () => {
     setLoading(true);
     try {
-      const [ambRes, emgRes, hospRes, reqRes] = await Promise.all([
+      const [ambRes, emgRes, reqRes] = await Promise.all([
         responderFetch("/api/responder/ambulances"),
         responderFetch("/api/responder/emergencies"),
-        responderFetch("/api/responder/hospitals"),
-        getAmbulanceRequests().catch(() => ({ requests: [] }))
+        getAmbulanceRequests()
       ]);
 
       const fetchedAmbulances = ambRes.ambulances || [];
-      const fetchedHospitals = hospRes.hospitals || [];
       setAmbulances(fetchedAmbulances);
-      setHospitals(fetchedHospitals);
       setAmbulanceRequests(reqRes.requests || []);
 
       let chosen = fetchedAmbulances.find((a) => a._id === selectedAmbulanceId);
@@ -191,19 +193,28 @@ export default function AmbulanceDashboard({ currentUser }) {
         if (!chosen) {
           chosen =
             fetchedAmbulances.find((a) => a.status === "EnRoute" || a.status === "Dispatched") ||
-            fetchedAmbulances[0];
+            fetchedAmbulances.find(
+              (a) => a.status === "Available" && a.availabilitySource === "staff_reported"
+            );
         }
-        setSelectedAmbulanceId(chosen._id);
+        if (chosen) {
+          setSelectedAmbulanceId(chosen._id);
+        }
       }
 
       if (chosen) {
         setTripStatus(mapBackendStatusToTrip(chosen.status));
-        if (chosen.currentLocation?.lat && chosen.currentLocation?.lng) {
+        if (
+          Number.isFinite(chosen.currentLocation?.lat) &&
+          Number.isFinite(chosen.currentLocation?.lng)
+        ) {
           setGps((prev) => ({
             ...prev,
             lat: chosen.currentLocation.lat,
             lng: chosen.currentLocation.lng
           }));
+        } else {
+          setGps((prev) => ({ ...prev, lat: null, lng: null, speed: null, heading: null }));
         }
       }
 
@@ -216,10 +227,8 @@ export default function AmbulanceDashboard({ currentUser }) {
       if (!selectedEmergencyId && normalizedEmergencies.length > 0) {
         const linkedId =
           chosen?.currentEmergency?._id ||
-          normalizedEmergencies.find((e) => e.assignedAmbulance?._id === chosen?._id)?.id ||
-          normalizedEmergencies.find((e) => e.status !== "resolved")?.id ||
-          normalizedEmergencies[0].id;
-        setSelectedEmergencyId(String(linkedId));
+          normalizedEmergencies.find((e) => e.assignedAmbulance?._id === chosen?._id)?.id;
+        if (linkedId) setSelectedEmergencyId(String(linkedId));
       }
     } catch (err) {
       showFeedback("error", err.message || "Could not fetch fleet data from server.");
@@ -283,7 +292,44 @@ export default function AmbulanceDashboard({ currentUser }) {
       setAmbulanceRequests((prev) =>
         prev.some((r) => r.requestId === reqDoc.requestId) ? prev : [reqDoc, ...prev]
       );
-      showFeedback("alert", `New witness request ${reqDoc.requestId} (${reqDoc.hospitalName || "ER"})`);
+      const assignedUnit = ambulancesRef.current.find(
+        (unit) =>
+          unit.vehicleNumber === reqDoc.vehicleNumber ||
+          unit.vehicleNumber === reqDoc.ambulanceId ||
+          unit._id === reqDoc.ambulanceId
+      );
+      if (reqDoc.status === "EN_ROUTE" && assignedUnit) {
+        setSelectedAmbulanceId(assignedUnit._id);
+        if (reqDoc.emergencyId) setSelectedEmergencyId(String(reqDoc.emergencyId));
+        setTripStatus("En Route");
+        setAmbulances((previous) =>
+          previous.map((unit) =>
+            unit._id === assignedUnit._id
+              ? {
+                  ...unit,
+                  status: "EnRoute",
+                  currentEmergency: reqDoc.emergencyId || unit.currentEmergency
+                }
+              : unit
+          )
+        );
+        if (
+          Number.isFinite(assignedUnit.currentLocation?.lat) &&
+          Number.isFinite(assignedUnit.currentLocation?.lng)
+        ) {
+          setGps((previous) => ({
+            ...previous,
+            lat: assignedUnit.currentLocation.lat,
+            lng: assignedUnit.currentLocation.lng
+          }));
+        }
+        showFeedback(
+          "alert",
+          `Automatic dispatch assigned ${reqDoc.vehicleNumber || reqDoc.ambulanceId}.`
+        );
+      } else if (reqDoc.status === "REQUESTED") {
+        showFeedback("alert", `New ambulance request ${reqDoc.requestId} (${reqDoc.hospitalName || "ER"}).`);
+      }
     };
     const handleRequestUpdated = (reqDoc) => {
       if (!reqDoc?.requestId) return;
@@ -333,8 +379,8 @@ export default function AmbulanceDashboard({ currentUser }) {
         socketRef.current.emit("update_location", {
           emergencyId: activeEmergency?.id || null,
           requestId: activeRequest?.requestId || null,
-          ambulanceId: selectedAmbulance?._id || "demo_ambulance",
-          vehicleNumber: selectedAmbulance?.vehicleNumber || "KA-01-EM-1081",
+          ambulanceId: selectedAmbulance?._id || null,
+          vehicleNumber: selectedAmbulance?.vehicleNumber || "",
           lat: nextLat,
           lng: nextLng,
           speed,
@@ -355,8 +401,12 @@ export default function AmbulanceDashboard({ currentUser }) {
               emergencyId: activeEmergency?.id
             })
           });
-        } catch {
-          // Keep streaming smoothly even if background DB sync hits a transient error
+          gpsSyncErrorRef.current = false;
+        } catch (error) {
+          if (!gpsSyncErrorRef.current) {
+            showFeedback("error", `GPS streamed, but server location sync failed: ${error.message}`);
+            gpsSyncErrorRef.current = true;
+          }
         }
       }
     },
@@ -379,6 +429,10 @@ export default function AmbulanceDashboard({ currentUser }) {
   }, [tripStatus, targetHospital, activeEmergency, broadcastLocation]);
 
   const handleStartLiveGps = () => {
+    if (!selectedAmbulance?._id) {
+      showFeedback("error", "Select a registered ambulance before starting GPS.");
+      return;
+    }
     stopGpsStreams();
     if (!navigator.geolocation) {
       showFeedback("error", "Geolocation is not supported in this browser. Use Simulate Movement.");
@@ -392,7 +446,9 @@ export default function AmbulanceDashboard({ currentUser }) {
       (pos) => {
         const nextLat = Number(pos.coords.latitude.toFixed(6));
         const nextLng = Number(pos.coords.longitude.toFixed(6));
-        const speedKmh = pos.coords.speed ? Math.round(pos.coords.speed * 3.6) : 36;
+        const speedKmh = Number.isFinite(pos.coords.speed)
+          ? Math.round(pos.coords.speed * 3.6)
+          : null;
         const headingDeg = pos.coords.heading ? Math.round(pos.coords.heading) : 0;
         if (simContextRef.current.broadcastLocation) {
           simContextRef.current.broadcastLocation(nextLat, nextLng, speedKmh, headingDeg, true);
@@ -400,7 +456,7 @@ export default function AmbulanceDashboard({ currentUser }) {
       },
       (err) => {
         stopGpsStreams();
-        showFeedback("error", `Live GPS unavailable (${err.message}). Try Simulate Movement.`);
+        showFeedback("error", `Live GPS unavailable (${err.message}). Verify device location permissions.`);
       },
       { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
     );
@@ -410,6 +466,19 @@ export default function AmbulanceDashboard({ currentUser }) {
     if (gpsMode === "sim") {
       stopGpsStreams();
       showFeedback("success", "Simulated GPS stream paused.");
+      return;
+    }
+
+    if (
+      !selectedAmbulance?._id ||
+      !activeEmergency ||
+      !Number.isFinite(gpsRef.current.lat) ||
+      !Number.isFinite(gpsRef.current.lng)
+    ) {
+      showFeedback(
+        "error",
+        "Simulation needs a registered ambulance, an active emergency, and a known starting GPS position."
+      );
       return;
     }
 
@@ -431,7 +500,12 @@ export default function AmbulanceDashboard({ currentUser }) {
       const targetCoords =
         latestTripStatus === "Arrived at Scene" && latestHospital?.location
           ? latestHospital.location
-          : latestEmergency?.location || { lat: 12.9754, lng: 77.6067 };
+          : latestEmergency?.location;
+      if (!targetCoords || !Number.isFinite(cur.lat) || !Number.isFinite(cur.lng)) {
+        stopGpsStreams();
+        showFeedback("error", "Simulation stopped because a valid target or unit GPS position is unavailable.");
+        return;
+      }
 
       const dLat = Number(targetCoords.lat) - cur.lat;
       const dLng = Number(targetCoords.lng) - cur.lng;
@@ -460,10 +534,19 @@ export default function AmbulanceDashboard({ currentUser }) {
   };
 
   const handleTripStatusChange = async (step) => {
+    if (!selectedAmbulance?._id) {
+      showFeedback("error", "Select a registered ambulance before updating dispatch status.");
+      return;
+    }
+    if (step.label !== "Available" && !activeEmergency) {
+      showFeedback("error", "An active emergency is required before starting a trip.");
+      return;
+    }
+
     setTripStatus(step.label);
     setUpdatingStatus(true);
 
-    const distKm = activeEmergency
+    const distKm = activeEmergency && Number.isFinite(gps.lat) && Number.isFinite(gps.lng)
       ? calculateDistanceKm(
           gps.lat,
           gps.lng,
@@ -472,7 +555,7 @@ export default function AmbulanceDashboard({ currentUser }) {
         )
       : null;
     const etaMins = estimateEtaMinutes(distKm);
-    const etaLabel = etaMins !== null ? `${etaMins} mins` : "6 mins";
+    const etaLabel = etaMins !== null ? `${etaMins} mins` : null;
 
     try {
       if (selectedAmbulance?._id) {
@@ -502,8 +585,8 @@ export default function AmbulanceDashboard({ currentUser }) {
       if (socketRef.current) {
         socketRef.current.emit("status_change", {
           emergencyId: activeEmergency?.id || null,
-          ambulanceId: selectedAmbulance?._id || "demo_ambulance",
-          vehicleNumber: selectedAmbulance?.vehicleNumber || "KA-01-EM-1081",
+          ambulanceId: selectedAmbulance._id,
+          vehicleNumber: selectedAmbulance.vehicleNumber,
           status: step.emergencyStatus,
           tripStatus: step.label,
           hospitalName: targetHospital?.name || "",
@@ -511,7 +594,7 @@ export default function AmbulanceDashboard({ currentUser }) {
         });
       }
 
-      showFeedback("success", `Trip status updated to "${step.label}" & saved in MongoDB.`);
+      showFeedback("success", `Trip status updated to "${step.label}" and saved.`);
     } catch (err) {
       showFeedback("error", err.message || "Failed to update ambulance status.");
     } finally {
@@ -520,9 +603,13 @@ export default function AmbulanceDashboard({ currentUser }) {
   };
 
   const handleAcceptDispatchRequest = async (reqDoc) => {
+    if (!selectedAmbulance?._id) {
+      showFeedback("error", "Select a registered ambulance before accepting this request.");
+      return;
+    }
     try {
       const res = await acceptAmbulanceRequest(reqDoc.requestId, {
-        ambulanceId: selectedAmbulance?._id || selectedAmbulance?.vehicleNumber,
+        ambulanceId: selectedAmbulance._id,
         status: "EN_ROUTE"
       });
       setTripStatus("En Route");
@@ -551,12 +638,17 @@ export default function AmbulanceDashboard({ currentUser }) {
     const chosen = ambulances.find((a) => a._id === ambId);
     if (chosen) {
       setTripStatus(mapBackendStatusToTrip(chosen.status));
-      if (chosen.currentLocation?.lat && chosen.currentLocation?.lng) {
+      if (
+        Number.isFinite(chosen.currentLocation?.lat) &&
+        Number.isFinite(chosen.currentLocation?.lng)
+      ) {
         setGps((prev) => ({
           ...prev,
           lat: chosen.currentLocation.lat,
           lng: chosen.currentLocation.lng
         }));
+      } else {
+        setGps((prev) => ({ ...prev, lat: null, lng: null, speed: null, heading: null }));
       }
       if (chosen.currentEmergency?._id) {
         setSelectedEmergencyId(String(chosen.currentEmergency._id));
@@ -588,11 +680,12 @@ export default function AmbulanceDashboard({ currentUser }) {
             disabled={ambulances.length === 0}
           >
             {ambulances.length === 0 ? (
-              <option value="">Demo Unit (KA-01-EM-1081)</option>
+              <option value="">No ambulance units registered</option>
             ) : (
               ambulances.map((amb) => (
                 <option key={amb._id} value={amb._id}>
                   {amb.vehicleNumber} · {amb.driverName} ({amb.status})
+                  {amb.availabilitySource === "sample" ? " · SAMPLE" : ""}
                 </option>
               ))
             )}
@@ -706,7 +799,7 @@ export default function AmbulanceDashboard({ currentUser }) {
                   <Hospital size={14} /> {targetHospital?.name || "Awaiting ER assignment"}
                 </strong>
                 <small>
-                  {targetHospital?.location?.address || "Bengaluru Trauma Network"}
+                  {targetHospital?.location?.address || "Hospital location unavailable"}
                   {targetHospital?.phone ? ` · ${targetHospital.phone}` : ""}
                 </small>
               </div>
@@ -715,18 +808,18 @@ export default function AmbulanceDashboard({ currentUser }) {
                 <span className="detail-label">DISTANCE & LIVE ETA</span>
                 <strong>
                   <Clock size={14} />{" "}
-                  {sceneEtaMins !== null ? `${sceneEtaMins} mins` : activeEmergency.eta}
+                  {sceneEtaMins !== null ? `Est. ${sceneEtaMins} mins` : "ETA unavailable"}
                 </strong>
                 <small>
                   {distanceToSceneKm !== null
                     ? `${distanceToSceneKm.toFixed(2)} km from current unit GPS`
-                    : "Calculating route..."}
+                    : "Unit GPS is unavailable"}
                 </small>
               </div>
             </div>
           ) : (
             <div className="dispatch-empty">
-              No active emergency selected. Seed demo data or wait for incoming SOS alerts.
+              No active emergency assigned. Waiting for an automatic dispatch.
             </div>
           )}
 
@@ -780,7 +873,7 @@ export default function AmbulanceDashboard({ currentUser }) {
             <div className="radar-grid" />
             <div className="radar-node ambulance-node" title="Ambulance Position">
               <Truck size={18} />
-              <span>{selectedAmbulance?.vehicleNumber || "UNIT-108"}</span>
+              <span>{selectedAmbulance?.vehicleNumber || "No assigned unit"}</span>
             </div>
             {activeEmergency && (
               <div className="radar-node scene-node" title="Accident Scene">
@@ -799,23 +892,23 @@ export default function AmbulanceDashboard({ currentUser }) {
           <div className="gps-metrics-grid">
             <div className="gps-metric">
               <span>LATITUDE</span>
-              <strong>{gps.lat.toFixed(5)}</strong>
+              <strong>{Number.isFinite(gps.lat) ? gps.lat.toFixed(5) : "No GPS fix"}</strong>
             </div>
             <div className="gps-metric">
               <span>LONGITUDE</span>
-              <strong>{gps.lng.toFixed(5)}</strong>
+              <strong>{Number.isFinite(gps.lng) ? gps.lng.toFixed(5) : "No GPS fix"}</strong>
             </div>
             <div className="gps-metric">
               <span>
                 <Gauge size={12} /> SPEED
               </span>
-              <strong>{gps.speed} km/h</strong>
+              <strong>{Number.isFinite(gps.speed) ? `${gps.speed} km/h` : "Unavailable"}</strong>
             </div>
             <div className="gps-metric">
               <span>
                 <Compass size={12} /> HEADING
               </span>
-              <strong>{gps.heading}°</strong>
+              <strong>{Number.isFinite(gps.heading) ? `${gps.heading}°` : "Unavailable"}</strong>
             </div>
           </div>
 

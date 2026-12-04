@@ -161,6 +161,18 @@ router.patch("/requests/:requestId/accept", async (req, res) => {
         message: "Ambulance request not found"
       });
     }
+    if (request.status !== "REQUESTED") {
+      return res.status(409).json({
+        success: false,
+        message: "This ambulance request is no longer awaiting acceptance."
+      });
+    }
+    if (!ambulanceId) {
+      return res.status(400).json({
+        success: false,
+        message: "A registered ambulance ID is required."
+      });
+    }
 
     let ambulance = null;
     if (ambulanceId && mongoose.Types.ObjectId.isValid(ambulanceId)) {
@@ -169,43 +181,52 @@ router.patch("/requests/:requestId/accept", async (req, res) => {
       ambulance = await Ambulance.findOne({ vehicleNumber: ambulanceId });
     }
     if (!ambulance) {
-      ambulance = await Ambulance.findOne({ status: "Available" }).sort({ updatedAt: 1 });
+      return res.status(404).json({
+        success: false,
+        message: "The selected ambulance was not found."
+      });
     }
-    if (!ambulance) {
-      ambulance = await Ambulance.findOne().sort({ updatedAt: 1 });
+
+    const sampleAmbulancesAllowed = process.env.ALLOW_SAMPLE_AMBULANCES === "true";
+    const availabilityIsVerified =
+      ambulance.availabilitySource === "staff_reported" ||
+      (sampleAmbulancesAllowed && ambulance.availabilitySource === "sample");
+    if (ambulance.status !== "Available" || !availabilityIsVerified) {
+      return res.status(409).json({
+        success: false,
+        message: "The selected ambulance is not verified as available."
+      });
     }
 
-    const assignedAmbulanceCode =
-      ambulance?.vehicleNumber || ambulanceId || request.ambulanceId || "KA-01-EM-1081";
+    if (requestedStatus && requestedStatus !== "EN_ROUTE") {
+      return res.status(400).json({
+        success: false,
+        message: "Ambulance request acceptance can only set status to EN_ROUTE."
+      });
+    }
 
-    request.ambulanceId = assignedAmbulanceCode;
-    request.vehicleNumber = ambulance?.vehicleNumber || assignedAmbulanceCode;
-    request.status = requestedStatus || "EN_ROUTE";
+    request.ambulanceId = ambulance.vehicleNumber;
+    request.vehicleNumber = ambulance.vehicleNumber;
+    request.status = "EN_ROUTE";
 
-    if (ambulance?.currentLocation?.lat != null && ambulance?.currentLocation?.lng != null) {
+    if (ambulance.currentLocation?.lat != null && ambulance.currentLocation?.lng != null) {
       request.currentLatitude = ambulance.currentLocation.lat;
       request.currentLongitude = ambulance.currentLocation.lng;
-      request.lastUpdated = new Date();
-    } else if (request.currentLatitude == null || request.currentLongitude == null) {
-      request.currentLatitude = request.hospitalLatitude;
-      request.currentLongitude = request.hospitalLongitude;
       request.lastUpdated = new Date();
     }
 
     await request.save();
 
-    if (ambulance) {
-      ambulance.status = request.status === "EN_ROUTE" ? "EnRoute" : "Dispatched";
-      if (request.emergencyId) {
-        ambulance.currentEmergency = request.emergencyId;
-      }
-      await ambulance.save();
+    ambulance.status = "EnRoute";
+    if (request.emergencyId) {
+      ambulance.currentEmergency = request.emergencyId;
     }
+    await ambulance.save();
 
     if (request.emergencyId) {
       await Emergency.findByIdAndUpdate(request.emergencyId, {
         status: request.status === "EN_ROUTE" ? "en_route" : "assigned",
-        ...(ambulance ? { assignedAmbulance: ambulance._id } : {}),
+        assignedAmbulance: ambulance._id,
         ...(mongoose.Types.ObjectId.isValid(request.hospitalId)
           ? { assignedHospital: request.hospitalId }
           : {})
@@ -237,7 +258,7 @@ router.patch("/requests/:requestId/accept", async (req, res) => {
           ambulanceId: request.ambulanceId,
           status: request.status === "EN_ROUTE" ? "en_route" : "assigned",
           hospitalName: request.hospitalName,
-          eta: eta || "7 mins"
+          eta: eta || null
         };
         io.emit("emergency_status_updated", statusPayload);
         io.to(`emergency_${request.emergencyId}`).emit("emergency_status_updated", statusPayload);

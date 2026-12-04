@@ -29,7 +29,9 @@ exports.register = async (req, res) => {
       bloodGroup,
       allergies,
       familyPhone,
-      hospitalName
+      hospitalName,
+      policeStationName,
+      stationId
     } = req.body;
 
     if (!name || !email || !password) {
@@ -52,17 +54,22 @@ exports.register = async (req, res) => {
     const salt = await bcrypt.genSalt(10);
     const hashedPassword = await bcrypt.hash(password, salt);
 
+    const allowedRoles = ["witness", "user", "hospital", "admin", "ambulance", "police"];
+    const sanitizedRole = allowedRoles.includes(role) ? role : "witness";
+
     // Create user
     const newUser = await User.create({
       name,
       email: email.toLowerCase(),
       password: hashedPassword,
-      role: role || "witness",
+      role: sanitizedRole,
       phone: phone || "",
       bloodGroup: bloodGroup || "Unknown",
       allergies: allergies || "None reported",
       familyPhone: familyPhone || "",
-      hospitalName: hospitalName || ""
+      hospitalName: hospitalName || "",
+      policeStationName: policeStationName || "",
+      stationId: stationId || ""
     });
 
     const token = generateToken(newUser);
@@ -82,7 +89,9 @@ exports.register = async (req, res) => {
         allergies: newUser.allergies,
         medicalConditions: newUser.medicalConditions,
         familyPhone: newUser.familyPhone,
-        hospitalName: newUser.hospitalName
+        hospitalName: newUser.hospitalName,
+        policeStationName: newUser.policeStationName,
+        stationId: newUser.stationId
       }
     });
   } catch (error) {
@@ -143,7 +152,9 @@ exports.login = async (req, res) => {
         allergies: user.allergies,
         medicalConditions: user.medicalConditions,
         familyPhone: user.familyPhone,
-        hospitalName: user.hospitalName
+        hospitalName: user.hospitalName,
+        policeStationName: user.policeStationName,
+        stationId: user.stationId
       }
     });
   } catch (error) {

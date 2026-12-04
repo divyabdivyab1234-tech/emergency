@@ -17,13 +17,18 @@ const ambulanceSchema = new mongoose.Schema(
       required: true
     },
     currentLocation: {
-      lat: { type: Number, default: 12.9716 },
-      lng: { type: Number, default: 77.5946 }
+      lat: { type: Number, default: null },
+      lng: { type: Number, default: null }
+    },
+    availabilitySource: {
+      type: String,
+      enum: ["unknown", "staff_reported", "sample"],
+      default: "unknown"
     },
     status: {
       type: String,
       enum: ["Available", "Dispatched", "EnRoute", "Busy", "Offline"],
-      default: "Available"
+      default: "Offline"
     },
     hospital: {
       type: mongoose.Schema.Types.ObjectId,
