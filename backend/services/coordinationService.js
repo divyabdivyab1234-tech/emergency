@@ -949,6 +949,9 @@ const requestAndAssignAmbulance = async ({
       const distanceKm = hasValidCoords
         ? Math.round(haversineDistanceKm(emergencyLat, emergencyLng, uLat, uLng) * 10) / 10
         : null;
+      if (hasValidCoords && distanceKm > 200) {
+        return null;
+      }
       const isPreferred =
         preferredAmbulanceId &&
         (String(unit._id) === String(preferredAmbulanceId) ||

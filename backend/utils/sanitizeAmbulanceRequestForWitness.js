@@ -25,7 +25,6 @@ const sanitizeAmbulanceRequestForWitness = (request) => {
     delete data.driverPhone;
     delete data.currentLatitude;
     delete data.currentLongitude;
-    delete data.isSimulatedLocation;
     delete data.lastUpdated;
   }
   return data;
