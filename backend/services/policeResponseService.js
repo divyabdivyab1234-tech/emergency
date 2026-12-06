@@ -5,7 +5,7 @@ const PoliceNotification = require("../models/PoliceNotification");
 const PoliceStation = require("../models/PoliceStation");
 const PoliceUnit = require("../models/PoliceUnit");
 const TrackingLocation = require("../models/TrackingLocation");
-const { findNearbyPoliceStations } = require("./policeStationService");
+const { findNearbyPoliceStations, getRegisteredStations } = require("./policeStationService");
 const { isCoordinate } = require("../utils/geospatial");
 const { isSimulationModeEnabled } = require("../utils/demoWorkflow");
 
@@ -93,21 +93,25 @@ const createPoliceNotification = async (emergency) => {
   const existing = await PoliceNotification.findOne({ emergencyId: emergency._id });
   if (existing) return existing;
 
-  let discovery = { available: false, stations: [] };
+  const radiusKm = Number(process.env.POLICE_SEARCH_RADIUS_KM) || 10;
+  let registered = [];
   try {
-    discovery = await findNearbyPoliceStations(
+    registered = await getRegisteredStations(
       emergency.location.lat,
       emergency.location.lng,
-      Number(process.env.POLICE_SEARCH_RADIUS_KM) || 10
+      radiusKm
     );
   } catch (error) {
-    console.error("Police station discovery failed:", error.message);
+    console.error("Registered police station lookup failed:", error.message);
   }
 
-  const nearbyStations = mapNearbyStationsSnapshot(discovery.stations);
-  const nearestRegistered = nearbyStations.find((station) => station.stationId);
+  const initialStations = mapNearbyStationsSnapshot(registered);
+  const nearestRegistered = initialStations.find((station) => station.stationId);
+  const initialDiscoveryStatus = initialStations.length > 0 ? "Succeeded" : "Pending";
+
+  let created;
   try {
-    const created = await PoliceNotification.findOneAndUpdate(
+    created = await PoliceNotification.findOneAndUpdate(
       { emergencyId: emergency._id },
       {
         $setOnInsert: {
@@ -116,8 +120,8 @@ const createPoliceNotification = async (emergency) => {
           policeStationId: nearestRegistered?.stationId || null,
           notificationStatus: "ALERT_CREATED",
           deliveryStatus: "Pending",
-          stationDiscoveryStatus: discovery.available ? "Succeeded" : "Failed",
-          nearbyStations,
+          stationDiscoveryStatus: initialDiscoveryStatus,
+          nearbyStations: initialStations,
           statusHistory: [pushStatus("ALERT_CREATED")]
         }
       },
@@ -125,13 +129,44 @@ const createPoliceNotification = async (emergency) => {
     );
     await syncEmergencyPoliceStatus(
       emergency._id,
-      discovery.available ? "Identified" : "Notification Pending"
+      initialStations.length > 0 ? "Identified" : "Notification Pending"
     );
-    return created;
   } catch (error) {
     if (error.code !== 11000) throw error;
     return PoliceNotification.findOne({ emergencyId: emergency._id });
   }
+
+  // Enrich with OpenStreetMap/Overpass in the background so alert creation is never blocked
+  findNearbyPoliceStations(emergency.location.lat, emergency.location.lng, radiusKm)
+    .then(async (discovery) => {
+      if (!created?._id) return;
+      if (discovery.available) {
+        const mergedStations = mapNearbyStationsSnapshot(discovery.stations);
+        const firstRegistered = mergedStations.find((station) => station.stationId);
+        await PoliceNotification.updateOne(
+          { _id: created._id },
+          {
+            $set: {
+              stationDiscoveryStatus: "Succeeded",
+              nearbyStations: mergedStations,
+              ...(firstRegistered?.stationId && !created.policeStationId
+                ? { policeStationId: firstRegistered.stationId }
+                : {})
+            }
+          }
+        );
+      } else if (initialStations.length === 0) {
+        await PoliceNotification.updateOne(
+          { _id: created._id, stationDiscoveryStatus: "Pending" },
+          { $set: { stationDiscoveryStatus: "Failed" } }
+        );
+      }
+    })
+    .catch((error) => {
+      console.error("Background police station enrichment failed:", error.message);
+    });
+
+  return created;
 };
 
 const retryPoliceStationDiscoveryIfNeeded = async (notification, emergency, io = null) => {

@@ -205,5 +205,6 @@ const findNearbyPoliceStations = async (latitude, longitude, radiusKm = 10) => {
 };
 
 module.exports = {
-  findNearbyPoliceStations
+  findNearbyPoliceStations,
+  getRegisteredStations
 };
