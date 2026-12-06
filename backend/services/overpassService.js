@@ -1,7 +1,7 @@
 const OVERPASS_ENDPOINTS = [
+  "https://overpass-api.de/api/interpreter",
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-  "https://overpass.kumi.systems/api/interpreter",
-  "https://overpass-api.de/api/interpreter"
+  "https://overpass.kumi.systems/api/interpreter"
 ];
 
 const successfulResultCache = new Map();
@@ -23,7 +23,7 @@ const readJsonResponse = async (response) => {
   throw new Error("response body unavailable");
 };
 
-const queryOverpass = async (query, { baseTimeoutMs = 6000, stepTimeoutMs = 2000, context = "overpass" } = {}) => {
+const queryOverpass = async (query, { baseTimeoutMs = 10000, stepTimeoutMs = 4000, context = "overpass" } = {}) => {
   const cacheKey = `${context}:${query}`;
   const cached = successfulResultCache.get(cacheKey);
   if (cached && Date.now() - cached.createdAt < CACHE_TTL_MS) {

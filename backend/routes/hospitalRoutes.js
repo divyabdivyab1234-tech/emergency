@@ -101,15 +101,13 @@ const fetchOverpassHospitals = async (lat, lng, radius) => {
     `[out:json][timeout:12];(` +
     `node["amenity"="hospital"](around:${radius * 1000},${lat},${lng});` +
     `way["amenity"="hospital"](around:${radius * 1000},${lat},${lng});` +
-    `relation["amenity"="hospital"](around:${radius * 1000},${lat},${lng});` +
     `node["healthcare"="hospital"](around:${radius * 1000},${lat},${lng});` +
     `way["healthcare"="hospital"](around:${radius * 1000},${lat},${lng});` +
-    `relation["healthcare"="hospital"](around:${radius * 1000},${lat},${lng});` +
     `);out center tags;`;
 
   const elements = await queryOverpass(overpassQuery, {
-    baseTimeoutMs: 6000,
-    stepTimeoutMs: 2000,
+    baseTimeoutMs: 10000,
+    stepTimeoutMs: 4000,
     context: "hospital"
   });
   if (elements) {

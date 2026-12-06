@@ -10,20 +10,20 @@ const nearbySearchCache = new Map();
 
 const createOverpassQuery = (latitude, longitude, radiusKm) => {
   const radiusMeters = radiusKm * 1000;
-  const selectors = ["node", "way", "relation"];
+  const selectors = ["node", "way"];
   const queries = selectors.flatMap((selector) => [
     `${selector}["amenity"="police"](around:${radiusMeters},${latitude},${longitude});`,
     `${selector}["police"="station"](around:${radiusMeters},${latitude},${longitude});`
   ]);
 
-  return `[out:json][timeout:10];(${queries.join("")});out center tags;`;
+  return `[out:json][timeout:12];(${queries.join("")});out center tags;`;
 };
 
 const fetchOverpassElements = async (latitude, longitude, radiusKm) => {
   const query = createOverpassQuery(latitude, longitude, radiusKm);
   return queryOverpass(query, {
-    baseTimeoutMs: 6000,
-    stepTimeoutMs: 2000,
+    baseTimeoutMs: 10000,
+    stepTimeoutMs: 4000,
     context: "police"
   });
 };
