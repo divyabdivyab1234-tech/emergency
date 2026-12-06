@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const dotenv = require("dotenv");
 
 const Hospital = require("./models/Hospital");
+const PoliceStation = require("./models/PoliceStation");
 
 dotenv.config();
 
@@ -151,6 +152,69 @@ const hospitals = [
   }
 ];
 
+const policeStations = [
+  {
+    name: "Byatarayanapura Police Station",
+    stationCode: "SIM-PS-MYR",
+    address: "Mysore Road, Bapuji Nagar, Bengaluru",
+    city: "Bengaluru",
+    phone: "",
+    isVerifiedContact: false,
+    isDemoData: true,
+    location: { lat: 12.9462, lng: 77.5471 },
+    geoLocation: { type: "Point", coordinates: [77.5471, 12.9462] },
+    status: "Online"
+  },
+  {
+    name: "Chamarajpet Police Station",
+    stationCode: "SIM-PS-CHM",
+    address: "Chamarajpet Main Road, Bengaluru",
+    city: "Bengaluru",
+    phone: "",
+    isVerifiedContact: false,
+    isDemoData: true,
+    location: { lat: 12.9577, lng: 77.5658 },
+    geoLocation: { type: "Point", coordinates: [77.5658, 12.9577] },
+    status: "Online"
+  },
+  {
+    name: "Cubbon Park Police Station",
+    stationCode: "SIM-PS-CBP",
+    address: "Kasturba Road, MG Road Area, Bengaluru",
+    city: "Bengaluru",
+    phone: "",
+    isVerifiedContact: false,
+    isDemoData: true,
+    location: { lat: 12.9762, lng: 77.5929 },
+    geoLocation: { type: "Point", coordinates: [77.5929, 12.9762] },
+    status: "Online"
+  },
+  {
+    name: "Jayanagar Police Station",
+    stationCode: "SIM-PS-JYN",
+    address: "4th Block, Jayanagar, Bengaluru",
+    city: "Bengaluru",
+    phone: "",
+    isVerifiedContact: false,
+    isDemoData: true,
+    location: { lat: 12.9279, lng: 77.5838 },
+    geoLocation: { type: "Point", coordinates: [77.5838, 12.9279] },
+    status: "Online"
+  },
+  {
+    name: "Koramangala Police Station",
+    stationCode: "SIM-PS-KRM",
+    address: "80 Feet Road, Koramangala, Bengaluru",
+    city: "Bengaluru",
+    phone: "",
+    isVerifiedContact: false,
+    isDemoData: true,
+    location: { lat: 12.9345, lng: 77.6266 },
+    geoLocation: { type: "Point", coordinates: [77.6266, 12.9345] },
+    status: "Online"
+  }
+];
+
 async function seedHospitals() {
   try {
     await mongoose.connect(process.env.MONGO_URI || "mongodb://127.0.0.1:27017/smart_rescue");
@@ -164,7 +228,15 @@ async function seedHospitals() {
       );
     }
 
-    console.log("Simulation hospitals inserted or updated with clean facility names.");
+    for (const station of policeStations) {
+      await PoliceStation.updateOne(
+        { stationCode: station.stationCode },
+        { $set: station },
+        { upsert: true }
+      );
+    }
+
+    console.log("Simulation hospitals and fallback police stations inserted or updated.");
     process.exit(0);
   } catch (error) {
     console.error(error);
