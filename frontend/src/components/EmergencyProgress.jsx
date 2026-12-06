@@ -449,11 +449,12 @@ function EmergencyProgress({
         : "pending";
 
   const hospitalDeliveryStatus = notificationStatus?.hospital?.deliveryStatus || "";
+  const hospitalConfirmedReceipt = Boolean(notificationStatus?.hospital?.confirmedAt);
   const hospitalNotifState = !isPersisted
     ? "pending"
     : backendHospitalStatus === "Failed" && !hospitalSelected
       ? "unavailable"
-      : hospitalDeliveryStatus === "Sent" || hospitalResponse?.status === "Bed Confirmed"
+      : hospitalConfirmedReceipt || hospitalDeliveryStatus === "Sent" || hospitalResponse?.status === "Bed Confirmed"
         ? "completed"
         : hospitalDeliveryStatus === "Failed"
           ? "failed"
@@ -606,9 +607,9 @@ function EmergencyProgress({
       state: hospitalNotifState,
       detail:
         hospitalNotifState === "completed"
-          ? hospitalDeliveryStatus === "Sent"
+          ? hospitalConfirmedReceipt
             ? "Hospital portal confirmed receipt"
-            : "Hospital alert delivered"
+            : "Alert sent to hospital portal"
           : hospitalNotifState === "unavailable"
             ? "Unavailable without selected hospital"
             : "Pending hospital dashboard confirmation"
@@ -1004,7 +1005,7 @@ function EmergencyProgress({
                 <div>
                   <span>Notification</span>
                   <strong>
-                    {notificationStatus?.hospital?.deliveryStatus === "Sent"
+                    {hospitalConfirmedReceipt
                       ? "Portal Confirmed Receipt"
                       : "Alert Sent"}
                   </strong>
