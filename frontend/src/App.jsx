@@ -27,10 +27,12 @@ import Hospitals from "./components/Hospitals";
 import EmergencyProgress from "./components/EmergencyProgress";
 import MedicalProfile from "./components/MedicalProfile";
 import PoliceDashboard from "./components/PoliceDashboard";
+import PoliceTracking from "./components/PoliceTracking";
 import ReportEmergency from "./components/ReportEmergency";
 import {
   generateEmergencyReportId,
   getCurrentLocation,
+  requestEmergencyAmbulance,
   submitEmergencyReport
 } from "./services/emergencyService";
 
@@ -61,6 +63,16 @@ const getSavedEmergency = () => {
   }
 };
 
+const getSavedAmbulanceRequest = () => {
+  try {
+    return JSON.parse(
+      sessionStorage.getItem("smartEmergency.selectedAmbulanceRequest")
+    );
+  } catch {
+    return null;
+  }
+};
+
 const getInitialPage = (user) => {
   const defaultPage = getDefaultPage(user);
   if (defaultPage !== "dashboard" || !getSavedEmergency()?.reportId) {
@@ -74,6 +86,7 @@ function App() {
   const [activePage, setActivePage] = useState(() => getInitialPage(getSavedUser()));
   const [showAuth, setShowAuth] = useState(false);
   const [serverStatus, setServerStatus] = useState("Checking...");
+  const [simulationMode, setSimulationMode] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [notification, setNotification] = useState("");
   const [sosProcessing, setSosProcessing] = useState(false);
@@ -99,7 +112,9 @@ function App() {
         }
       : null;
   });
-  const [selectedHospital, setSelectedHospital] = useState(null);
+  const [selectedAmbulanceRequest, setSelectedAmbulanceRequest] = useState(
+    getSavedAmbulanceRequest
+  );
   const [aiDraft, setAiDraft] = useState(null);
   const sosInProgressRef = useRef(false);
 
@@ -112,7 +127,10 @@ function App() {
         return response.json();
       })
       .then((data) => {
-        if (active) setServerStatus(data.success ? "Online" : "Offline");
+        if (active) {
+          setServerStatus(data.success ? "Online" : "Offline");
+          setSimulationMode(Boolean(data.simulationMode));
+        }
       })
       .catch((error) => {
         console.error("Backend health check failed:", error);
@@ -174,6 +192,17 @@ function App() {
     }
   }, [selectedEmergency]);
 
+  useEffect(() => {
+    if (selectedAmbulanceRequest?.requestId) {
+      sessionStorage.setItem(
+        "smartEmergency.selectedAmbulanceRequest",
+        JSON.stringify(selectedAmbulanceRequest)
+      );
+    } else {
+      sessionStorage.removeItem("smartEmergency.selectedAmbulanceRequest");
+    }
+  }, [selectedAmbulanceRequest]);
+
   const navigate = (page) => {
     setActivePage(page);
     setMobileMenu(false);
@@ -198,8 +227,10 @@ function App() {
         locationText,
         reportId: report.reportId || reportId
       };
+      if (selectedEmergency?.reportId !== selectedReport.reportId) {
+        setSelectedAmbulanceRequest(null);
+      }
       setSelectedEmergency(selectedReport);
-      setSelectedHospital(null);
       setAccidentLocation({
         latitude: location.latitude,
         longitude: location.longitude
@@ -331,7 +362,7 @@ function App() {
 
   const startNewEmergency = () => {
     setSelectedEmergency(null);
-    setSelectedHospital(null);
+    setSelectedAmbulanceRequest(null);
     setAccidentLocation(null);
     setEmergencyFlow(null);
     navigate("dashboard");
@@ -347,26 +378,41 @@ function App() {
   const handleLogout = () => {
     localStorage.removeItem("smartrescue_token");
     localStorage.removeItem("smartrescue_user");
+    sessionStorage.removeItem("smartEmergency.selectedAmbulanceRequest");
+    setSelectedAmbulanceRequest(null);
     setCurrentUser(null);
     setShowAuth(false);
     navigate("dashboard");
     setNotification("Signed out of your session.");
   };
 
-  const handleRequestAmbulance = ({ hospital, accidentLocation: origin }) => {
-    if (!selectedEmergency || !origin) {
-      setNotification("An emergency report and location are required.");
-      return;
+  const handleAutomaticAmbulanceRequest = async () => {
+    if (!selectedEmergency?.reportId) {
+      throw new Error("Register an emergency report before requesting an ambulance.");
     }
-
-    const latitude = hospital.latitude ?? hospital.location?.latitude ?? hospital.location?.lat;
-    const longitude = hospital.longitude ?? hospital.location?.longitude ?? hospital.location?.lng;
-    if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-      setNotification("This hospital does not have valid map coordinates.");
-      return;
+    const token = localStorage.getItem("smartrescue_token");
+    if (!token) {
+      throw new Error("Please sign in to your citizen account before requesting an ambulance.");
     }
+    const result = await requestEmergencyAmbulance(selectedEmergency.reportId);
+    if (result.request?.requestId) {
+      setNotification(result.message || "Ambulance dispatch request submitted.");
+      setSelectedAmbulanceRequest({
+        requestId: result.request.requestId,
+        reportId: selectedEmergency.reportId
+      });
+      navigate("tracking");
+    }
+    return result;
+  };
 
-    setSelectedHospital({ ...hospital, latitude, longitude });
+  const handleViewAmbulanceTracking = (request) => {
+    if (request?.requestId) {
+      setSelectedAmbulanceRequest({
+        requestId: request.requestId,
+        reportId: request.reportId || selectedEmergency?.reportId
+      });
+    }
     navigate("tracking");
   };
 
@@ -396,7 +442,7 @@ function App() {
             onLocationCaptured={setAccidentLocation}
             onEmergencyGenerated={(report) => {
               setSelectedEmergency(report);
-              setSelectedHospital(null);
+              setSelectedAmbulanceRequest(null);
               setAccidentLocation({
                 latitude: report.latitude,
                 longitude: report.longitude
@@ -412,7 +458,6 @@ function App() {
             setSearch={setSearch}
             accidentLocation={accidentLocation}
             selectedEmergency={selectedEmergency}
-            onRequestAmbulance={handleRequestAmbulance}
           />
         );
       case "tracking":
@@ -420,9 +465,16 @@ function App() {
           <AmbulanceTracking
             setNotification={setNotification}
             currentUser={currentUser}
-            selectedHospital={selectedHospital}
+            selectedRequest={selectedAmbulanceRequest}
             selectedEmergency={selectedEmergency}
-            accidentLocation={accidentLocation}
+          />
+        );
+      case "police-tracking":
+        return (
+          <PoliceTracking
+            selectedEmergency={selectedEmergency}
+            currentUser={currentUser}
+            onSignIn={() => setShowAuth(true)}
           />
         );
       case "emergency-progress":
@@ -431,10 +483,14 @@ function App() {
             emergency={selectedEmergency}
             flow={emergencyFlow}
             submitting={sosProcessing}
+            currentUser={currentUser}
+            simulationMode={simulationMode}
+            onSignIn={() => setShowAuth(true)}
             onManualLocation={handleManualSOSLocation}
             onRetryLocation={retrySOSLocation}
             onRetryRegistration={retrySOSRegistration}
-            onBrowseHospitals={() => navigate("hospitals")}
+            onRequestAmbulance={handleAutomaticAmbulanceRequest}
+            onViewTracking={handleViewAmbulanceTracking}
             onStartNewEmergency={startNewEmergency}
           />
         );
@@ -497,6 +553,9 @@ function App() {
     { id: "report", label: "Report Emergency", icon: Siren },
     { id: "hospitals", label: "Find Hospitals", icon: Hospital },
     { id: "tracking", label: "Ambulance Tracking", icon: Ambulance },
+    ...(!["hospital", "ambulance", "police"].includes(currentUser?.role)
+      ? [{ id: "police-tracking", label: "Police Tracking", icon: ShieldCheck }]
+      : []),
     { id: "profile", label: "Medical Profile", icon: User },
     { id: "ai", label: "AI Assessment", icon: Brain }
   ];
@@ -565,6 +624,9 @@ function App() {
             <div className="server-status">
               <span className={`status-dot ${serverStatus === "Online" ? "online" : ""}`} />
               System {serverStatus}
+              {simulationMode && (
+                <span className="simulation-mode-badge">Simulation Mode</span>
+              )}
             </div>
           </div>
 

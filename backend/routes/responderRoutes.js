@@ -6,6 +6,7 @@ const {
   getResponderEmergencies,
   updateHospitalBeds,
   acceptPatient,
+  rejectPatient,
   updateAmbulanceStatus
 } = require("../controllers/responderController");
 const { verifyToken, requireRole } = require("../middleware/authMiddleware");
@@ -43,10 +44,17 @@ router.post(
   acceptPatient
 );
 
+router.post(
+  "/hospital/:id/reject-patient",
+  verifyToken,
+  requireRole("hospital", "admin"),
+  rejectPatient
+);
+
 router.patch(
   "/ambulance/:id/status",
   verifyToken,
-  requireRole("ambulance", "hospital", "admin"),
+  requireRole("ambulance", "admin"),
   updateAmbulanceStatus
 );
 

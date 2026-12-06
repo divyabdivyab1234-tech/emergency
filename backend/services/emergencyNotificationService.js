@@ -1,6 +1,8 @@
 const EmergencyNotification = require("../models/EmergencyNotification");
+const Emergency = require("../models/Emergency");
+const User = require("../models/User");
 const mongoose = require("mongoose");
-const { findNearbyPoliceStations } = require("./policeStationService");
+const policeResponseService = require("./policeResponseService");
 
 const getEmergencyPayload = (emergency) => ({
   _id: emergency._id,
@@ -30,7 +32,7 @@ const ensureNotification = async (emergency, recipientType) => {
         }
       },
       {
-        new: true,
+        returnDocument: "after",
         upsert: true,
         setDefaultsOnInsert: true
       }
@@ -59,7 +61,7 @@ const claimForDelivery = (notification) =>
       failureReason: "",
       $inc: { deliveryAttempts: 1 }
     },
-    { new: true }
+    { returnDocument: "after" }
   );
 
 const markDeliveryFailed = async (notification, error) => {
@@ -77,10 +79,23 @@ const dispatchEmergencyNotifications = async (emergency, io) => {
     ensureNotification(emergency, "hospital"),
     ensureNotification(emergency, "police")
   ]);
-  if (!io) return;
+  const assignedHospitalId =
+    emergency.assignedHospital?._id || emergency.assignedHospital || null;
+  const policeLifecyclePromise = policeResponseService
+    .createPoliceNotification(emergency)
+    .catch((error) => {
+      console.error("Could not persist police response alert:", error.message);
+      return null;
+    });
+  if (!io) {
+    await policeLifecyclePromise;
+    return;
+  }
 
   const [hospitalClaim, policeClaim] = await Promise.all([
-    claimForDelivery(hospitalNotification),
+    assignedHospitalId
+      ? claimForDelivery(hospitalNotification)
+      : Promise.resolve(null),
     claimForDelivery(policeNotification)
   ]);
   const basePayload = getEmergencyPayload(emergency);
@@ -90,15 +105,11 @@ const dispatchEmergencyNotifications = async (emergency, io) => {
     deliveryTasks.push(
       (async () => {
         try {
-          io.to("hospital_room").emit("new_sos_alert", {
+          io.to(`hospital_${assignedHospitalId}`).emit("new_sos_alert", {
             ...basePayload,
             notificationId: hospitalNotification._id.toString(),
-            witnessName: emergency.witnessName,
-            witnessPhone: emergency.witnessPhone,
-            victimProfile: {
-              bloodGroup: emergency.victimProfile?.bloodGroup || "Unknown",
-              allergies: emergency.victimProfile?.allergies || "None reported"
-            }
+            targetHospitalId: String(assignedHospitalId),
+            coordinationStatus: "Pending"
           });
         } catch (error) {
           await markDeliveryFailed(hospitalNotification, error);
@@ -111,54 +122,35 @@ const dispatchEmergencyNotifications = async (emergency, io) => {
   if (policeClaim) {
     deliveryTasks.push(
       (async () => {
-        const stationDiscoveryPromise = findNearbyPoliceStations(
-            emergency.location.lat,
-            emergency.location.lng,
-            10
-          ).catch((error) => {
-            console.error("Police station discovery for alert failed:", error);
-            return { available: false, stations: [] };
-          });
-
         try {
           io.to("police_room").emit("police_emergency_alert", {
             ...basePayload,
             notificationId: policeNotification._id.toString(),
-            stations: policeNotification.stations || [],
-            stationDiscoveryStatus: policeNotification.stationDiscoveryStatus
+            stations: [],
+            stationDiscoveryStatus: "Pending"
           });
         } catch (error) {
           await markDeliveryFailed(policeNotification, error);
           throw error;
         }
 
-        const stationDiscovery = await stationDiscoveryPromise;
-        const stations = stationDiscovery.stations.map((station) => ({
-          osmId: station.id,
-          name: station.name,
-          address: station.address,
-          latitude: station.latitude,
-          longitude: station.longitude,
-          distanceKm: station.distanceKm,
-          contact: station.contact
-        }));
-        await EmergencyNotification.findByIdAndUpdate(policeNotification._id, {
-          stationDiscoveryStatus: stationDiscovery.available ? "Succeeded" : "Failed",
-          stations
-        });
-        io.to("police_room").emit("police_stations_updated", {
-          notificationId: policeNotification._id.toString(),
-          reportId: emergency.reportId,
-          available: stationDiscovery.available,
-          stations
-        });
+        const lifecycle = await policeLifecyclePromise;
+        if (lifecycle) {
+          await policeResponseService.markPoliceNotificationSent(emergency, io);
+          io.to("police_room").emit("police_stations_updated", {
+            notificationId: policeNotification._id.toString(),
+            policeNotificationId: lifecycle._id.toString(),
+            reportId: emergency.reportId,
+            available: lifecycle.stationDiscoveryStatus === "Succeeded",
+            stations: lifecycle.nearbyStations,
+            notificationStatus: "NOTIFICATION_SENT"
+          });
+        }
       })()
     );
   }
 
   io.to("admin_room").emit("new_sos_alert", basePayload);
-  io.to("ambulance_room").emit("new_sos_alert", basePayload);
-  io.emit("global_emergency_alert", basePayload);
 
   const results = await Promise.allSettled(deliveryTasks);
   results
@@ -192,6 +184,29 @@ const acknowledgeNotification = async (notificationId, user) => {
     throw error;
   }
 
+  if (notification.recipientType === "hospital" && user.role === "hospital") {
+    const [staff, emergency] = await Promise.all([
+      User.findById(user.id).select("assignedHospital"),
+      Emergency.findById(notification.emergencyId).select("assignedHospital")
+    ]);
+    if (
+      !staff?.assignedHospital ||
+      String(staff.assignedHospital) !== String(emergency?.assignedHospital || "")
+    ) {
+      const error = new Error("This notification is not assigned to your hospital.");
+      error.status = 403;
+      throw error;
+    }
+  }
+
+  if (notification.recipientType === "police") {
+    const result = await policeResponseService.recordPoliceDelivery(
+      notification.emergencyId,
+      user.id
+    );
+    return result.delivery || EmergencyNotification.findById(notification._id);
+  }
+
   const now = new Date();
   const update = {
     $set: {
@@ -204,7 +219,7 @@ const acknowledgeNotification = async (notificationId, user) => {
   const updated = await EmergencyNotification.findOneAndUpdate(
     { _id: notification._id, status: { $ne: "Sent" } },
     update,
-    { new: true }
+    { returnDocument: "after" }
   );
 
   return updated || EmergencyNotification.findById(notification._id);

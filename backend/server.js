@@ -4,6 +4,7 @@ const { Server } = require("socket.io");
 const cors = require("cors");
 const dotenv = require("dotenv");
 const connectDB = require("./config/db");
+const { isSimulationModeEnabled } = require("./utils/demoWorkflow");
 const setupSocketHandlers = require("./socket/socketHandler");
 const hospitalRoutes = require("./routes/hospitalRoutes");
 const ambulanceRoutes = require("./routes/ambulanceRoutes");
@@ -13,6 +14,7 @@ const responderRoutes = require("./routes/responderRoutes");
 const emergencyRoutes = require("./routes/emergencyRoutes");
 const notificationRoutes = require("./routes/notificationRoutes");
 const policeRoutes = require("./routes/policeRoutes");
+const routingRoutes = require("./routes/routingRoutes");
 
 dotenv.config();
 
@@ -57,11 +59,12 @@ app.get("/api/status", (req, res) => {
     success: true,
     message: "Smart Emergency Response System - Central Server is Running!",
     status: "Active",
+    simulationMode: isSimulationModeEnabled(),
     modules: {
       auth: "JWT & Role-Based Access",
       realtime: "Socket.IO Active",
       admin: "KPIs & Heatmap Layer Ready",
-      emergencies: "SOS Reporting & AI Triage Active"
+      emergencies: "SOS Reporting & Triage Active"
     }
   });
 });
@@ -74,6 +77,7 @@ app.use("/api/ambulance", ambulanceRoutes);
 app.use("/api/emergencies", emergencyRoutes);
 app.use("/api/notifications", notificationRoutes);
 app.use("/api/police", policeRoutes);
+app.use("/api/routing", routingRoutes);
 
 app.use((err, req, res, next) => {
   console.error("Server Error:", err);

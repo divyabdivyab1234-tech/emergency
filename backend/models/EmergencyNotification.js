@@ -54,7 +54,18 @@ const emergencyNotificationSchema = new mongoose.Schema(
     },
     alertStatus: {
       type: String,
-      enum: ["New", "Acknowledged", "En Route", "On Scene", "Resolved"],
+      enum: [
+        "New",
+        "Request Sent",
+        "Acknowledged",
+        "Accepted",
+        "Rejected",
+        "Unavailable",
+        "Bed Confirmed",
+        "En Route",
+        "On Scene",
+        "Resolved"
+      ],
       default: "New"
     },
     statusHistory: {
@@ -63,7 +74,18 @@ const emergencyNotificationSchema = new mongoose.Schema(
           _id: false,
           status: {
             type: String,
-            enum: ["New", "Acknowledged", "En Route", "On Scene", "Resolved"],
+            enum: [
+              "New",
+              "Request Sent",
+              "Acknowledged",
+              "Accepted",
+              "Rejected",
+              "Unavailable",
+              "Bed Confirmed",
+              "En Route",
+              "On Scene",
+              "Resolved"
+            ],
             required: true
           },
           changedBy: {

@@ -20,6 +20,12 @@ const ambulanceIcon = markerIcon("ambulance-live-marker");
 const accidentIcon = markerIcon("accident-live-marker");
 const hospitalIcon = markerIcon("hospital-live-marker");
 
+const isValidCoordinate = (value, min, max) =>
+  value != null &&
+  Number.isFinite(Number(value)) &&
+  Number(value) >= min &&
+  Number(value) <= max;
+
 function FitTrack({ accident, ambulance, hospital }) {
   const map = useMap();
 
@@ -69,6 +75,16 @@ function AmbulanceMap({ request, ambulanceLocation }) {
       }
     : accident;
 
+  const hasAccidentLocation =
+    isValidCoordinate(accident.latitude, -90, 90) &&
+    isValidCoordinate(accident.longitude, -180, 180);
+  const hasHospitalLocation =
+    isValidCoordinate(hospital.latitude, -90, 90) &&
+    isValidCoordinate(hospital.longitude, -180, 180);
+  if (!hasAccidentLocation) {
+    return <p className="emergency-inline-error">Incident coordinates are unavailable for mapping.</p>;
+  }
+
   return (
     <MapContainer
       className="ambulance-leaflet-map"
@@ -89,9 +105,11 @@ function AmbulanceMap({ request, ambulanceLocation }) {
       <Marker position={[accident.latitude, accident.longitude]} icon={accidentIcon}>
         <Popup>Emergency / accident location</Popup>
       </Marker>
-      <Marker position={[hospital.latitude, hospital.longitude]} icon={hospitalIcon}>
-        <Popup>{request.hospitalName || "Destination hospital"}</Popup>
-      </Marker>
+      {hasHospitalLocation && (
+        <Marker position={[hospital.latitude, hospital.longitude]} icon={hospitalIcon}>
+          <Popup>{request.hospitalName || "Confirmed destination hospital"}</Popup>
+        </Marker>
+      )}
       {ambulanceLocation && (
         <Marker
           position={[ambulanceLocation.latitude, ambulanceLocation.longitude]}

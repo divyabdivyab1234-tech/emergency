@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Hospital,
   BedDouble,
-  Siren,
   HeartPulse,
   MapPin,
   Clock,
@@ -17,8 +16,7 @@ import {
   Phone
 } from "lucide-react";
 import DispatchChat from "./DispatchChat";
-import { acceptAmbulanceRequest, getAmbulanceRequests } from "../services/ambulanceService";
-import { submitEmergencyReport } from "../services/emergencyService";
+import { getAmbulanceRequests } from "../services/ambulanceService";
 import {
   createResponderSocket,
   formatCoords,
@@ -45,18 +43,20 @@ export default function HospitalDashboard({ currentUser }) {
   const [ambulances, setAmbulances] = useState([]);
   const [selectedAlertId, setSelectedAlertId] = useState("");
   const [bedChoiceByAlert, setBedChoiceByAlert] = useState({});
-  const [acceptingReqId, setAcceptingReqId] = useState("");
+  const [rejectDraftByAlert, setRejectDraftByAlert] = useState({});
+  const [rejectingModalAlertId, setRejectingModalAlertId] = useState("");
 
   const [socketConnected, setSocketConnected] = useState(false);
   const [socketInstance, setSocketInstance] = useState(null);
   const [loading, setLoading] = useState(false);
   const [savingBeds, setSavingBeds] = useState(false);
   const [acceptingId, setAcceptingId] = useState("");
+  const [rejectingId, setRejectingId] = useState("");
   const [feedback, setFeedback] = useState({ type: "", text: "" });
 
-  const socketRef = useRef(null);
   const selectedHospitalRef = useRef(null);
   const userNameRef = useRef(currentUser?.name || "Hospital ER Staff");
+  const loadResponderDataRef = useRef(null);
 
   const selectedHospital = useMemo(
     () => hospitals.find((h) => h._id === selectedHospitalId) || null,
@@ -100,7 +100,7 @@ export default function HospitalDashboard({ currentUser }) {
         responderFetch("/api/responder/hospitals"),
         responderFetch("/api/responder/emergencies"),
         responderFetch("/api/responder/ambulances").catch(() => ({ ambulances: [] })),
-        getAmbulanceRequests({ status: "REQUESTED" }).catch(() => ({ requests: [] })),
+        getAmbulanceRequests().catch(() => ({ requests: [] })),
         responderFetch("/api/notifications?recipientType=hospital")
       ]);
 
@@ -157,6 +157,10 @@ export default function HospitalDashboard({ currentUser }) {
   }, [currentUser, selectedAlertId, selectedHospitalId, syncInputsFromHospital]);
 
   useEffect(() => {
+    loadResponderDataRef.current = loadResponderData;
+  }, [loadResponderData]);
+
+  useEffect(() => {
     loadResponderData();
   }, []);
 
@@ -168,7 +172,6 @@ export default function HospitalDashboard({ currentUser }) {
 
   useEffect(() => {
     const socket = createResponderSocket();
-    socketRef.current = socket;
     setSocketInstance(socket);
 
     const joinHospitalRoom = () => {
@@ -178,6 +181,16 @@ export default function HospitalDashboard({ currentUser }) {
         role: "hospital",
         userName: userNameRef.current
       });
+      const ownHospitalId =
+        selectedHospitalRef.current?._id ||
+        currentUser?.assignedHospital;
+      if (ownHospitalId) {
+        socket.emit("join_room", {
+          room: `hospital_${ownHospitalId}`,
+          role: "hospital",
+          userName: userNameRef.current
+        });
+      }
     };
 
     if (socket.connected) joinHospitalRoom();
@@ -185,6 +198,14 @@ export default function HospitalDashboard({ currentUser }) {
     socket.on("disconnect", () => setSocketConnected(false));
 
     const handleIncomingAlert = (rawAlert) => {
+      const targetHospitalId =
+        rawAlert?.targetHospitalId ||
+        rawAlert?.assignedHospital?._id ||
+        rawAlert?.assignedHospital;
+      const ownHospitalId =
+        selectedHospitalRef.current?._id ||
+        currentUser?.assignedHospital;
+      if (!targetHospitalId || String(targetHospitalId) !== String(ownHospitalId || "")) return;
       const normalized = normalizeEmergencyAlert(
         rawAlert,
         selectedHospitalRef.current?.location || null
@@ -202,6 +223,18 @@ export default function HospitalDashboard({ currentUser }) {
         socket.emit("notification:acknowledge", {
           notificationId: rawAlert.notificationId
         });
+      }
+    };
+
+    const handleAutomaticAssignment = (payload) => {
+      const ownHospitalId =
+        selectedHospitalRef.current?._id ||
+        currentUser?.assignedHospital;
+      if (
+        payload?.targetHospitalId &&
+        String(payload.targetHospitalId) === String(ownHospitalId || "")
+      ) {
+        loadResponderDataRef.current?.();
       }
     };
 
@@ -240,10 +273,12 @@ export default function HospitalDashboard({ currentUser }) {
     };
 
     socket.on("new_sos_alert", handleIncomingAlert);
+    socket.on("hospital:auto-assigned", handleAutomaticAssignment);
     socket.on("emergency_status_updated", handleStatusUpdate);
     socket.on("hospital_beds_updated", handleBedsUpdated);
     const handleRequestCreated = (reqDoc) => {
       if (!reqDoc?.requestId) return;
+      if (String(reqDoc.hospitalId || "") !== String(selectedHospitalRef.current?._id || "")) return;
       setPendingRequests((prev) =>
         prev.some((r) => r.requestId === reqDoc.requestId) ? prev : [reqDoc, ...prev]
       );
@@ -251,6 +286,7 @@ export default function HospitalDashboard({ currentUser }) {
     };
     const handleRequestUpdated = (reqDoc) => {
       if (!reqDoc?.requestId) return;
+      if (String(reqDoc.hospitalId || "") !== String(selectedHospitalRef.current?._id || "")) return;
       setPendingRequests((prev) =>
         prev.filter((r) => r.requestId !== reqDoc.requestId || reqDoc.status === "REQUESTED")
       );
@@ -262,6 +298,7 @@ export default function HospitalDashboard({ currentUser }) {
       socket.off("connect", joinHospitalRoom);
       socket.off("disconnect");
       socket.off("new_sos_alert", handleIncomingAlert);
+      socket.off("hospital:auto-assigned", handleAutomaticAssignment);
       socket.off("emergency_status_updated", handleStatusUpdate);
       socket.off("hospital_beds_updated", handleBedsUpdated);
       socket.off("ambulance:request:created", handleRequestCreated);
@@ -384,57 +421,38 @@ export default function HospitalDashboard({ currentUser }) {
     }
   };
 
-  const handleAcceptWitnessRequest = async (reqDoc) => {
-    setAcceptingReqId(reqDoc.requestId);
-    try {
-      const availableUnit = ambulances.find((a) => a.status === "Available") || ambulances[0];
-      const res = await acceptAmbulanceRequest(reqDoc.requestId, {
-        ambulanceId: availableUnit?._id || availableUnit?.vehicleNumber,
-        status: "EN_ROUTE"
-      });
-      setPendingRequests((prev) =>
-        prev.filter((r) => r.requestId !== reqDoc.requestId)
-      );
-      showFeedback(
-        "success",
-        `Accepted ambulance request ${reqDoc.requestId} — dispatched ${res.request?.ambulanceId || "unit"}.`
-      );
-    } catch (err) {
-      showFeedback("error", err.message || "Failed to accept ambulance request.");
-    } finally {
-      setAcceptingReqId("");
+  const handleRejectPatient = async (alert, reasonOverride) => {
+    if (!selectedHospital) {
+      showFeedback("error", "Select a hospital before rejecting this request.");
+      return;
     }
-  };
 
-  const handleSimulateAlert = async () => {
-    const saved = await submitEmergencyReport({
-      incidentType: "Road Accident",
-      severity: "Severe",
-      description: "High-speed intersection collision, patient unconscious.",
-      locationText: "Domlur Flyover, Bengaluru",
-      latitude: 12.9609,
-      longitude: 77.6387
-    });
+    const reason = (reasonOverride ?? rejectDraftByAlert[alert.id] ?? "").trim();
+    if (reason.length < 3) {
+      showFeedback("error", "Please enter a rejection reason (at least 3 characters).");
+      return;
+    }
 
-    if (!saved.persisted && socketRef.current) {
-      socketRef.current.emit("send_sos", {
-        id: saved.reportId,
-        incidentType: "Road Accident",
-        severity: "Severe",
-        description: "High-speed intersection collision, patient unconscious.",
-        location: {
-          address: "Domlur Flyover, Bengaluru",
-          lat: 12.9609,
-          lng: 77.6387
-        },
-        victim: {
-          name: "Arjun Menon",
-          phone: "+91 98450 77889",
-          bloodGroup: "O+"
+    setRejectingId(alert.id);
+    try {
+      const data = await responderFetch(
+        `/api/responder/hospital/${selectedHospital._id}/reject-patient`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            emergencyId: alert.id,
+            reason
+          })
         }
-      });
-    } else {
-      loadResponderData();
+      );
+      setRejectingModalAlertId("");
+      setRejectDraftByAlert((prev) => ({ ...prev, [alert.id]: "" }));
+      await loadResponderData();
+      showFeedback("success", data.message || "Emergency request rejected.");
+    } catch (err) {
+      showFeedback("error", err.message || "Could not reject this emergency request.");
+    } finally {
+      setRejectingId("");
     }
   };
 
@@ -675,13 +693,18 @@ export default function HospitalDashboard({ currentUser }) {
               <div>
                 <span className="eyebrow">FACILITY STATUS</span>
                 <h3>{selectedHospital.name}</h3>
+                {(selectedHospital.isDemoData || selectedHospital.availabilityMode === "demo") && (
+                  <p className="hospital-demo-warning">
+                    SIMULATION MODE — synthetic facility and bed data; not a live hospital or real-time availability.
+                  </p>
+                )}
               </div>
             </div>
 
             <div className="hospital-meta-list">
               <div>
                 <span>Location</span>
-                <strong>{selectedHospital.location?.address || "Bengaluru"}</strong>
+                <strong>{selectedHospital.location?.address || "Address unavailable"}</strong>
               </div>
               <div>
                 <span>ER Phone</span>
@@ -725,16 +748,8 @@ export default function HospitalDashboard({ currentUser }) {
           <div className="card-heading">
             <div>
               <h3>Incoming SOS Alerts</h3>
-              <p>Live stream from Socket.IO (new_sos_alert) & active MongoDB incidents</p>
+              <p>Only incidents automatically assigned to this hospital are shown.</p>
             </div>
-            <button
-              type="button"
-              className="admin-btn seed-btn"
-              onClick={handleSimulateAlert}
-              title="Emit a live test SOS alert over Socket.IO"
-            >
-              <Siren size={15} /> Test SOS Alert
-            </button>
           </div>
 
           {pendingRequests.length > 0 && (
@@ -750,16 +765,7 @@ export default function HospitalDashboard({ currentUser }) {
                       {reqDoc.accidentLongitude.toFixed(4)})
                     </small>
                   </div>
-                  <button
-                    type="button"
-                    className="primary-button"
-                    disabled={acceptingReqId === reqDoc.requestId}
-                    onClick={() => handleAcceptWitnessRequest(reqDoc)}
-                  >
-                    {acceptingReqId === reqDoc.requestId
-                      ? "Dispatching..."
-                      : "Accept & Dispatch Unit"}
-                  </button>
+                  <span className="status-pill">{reqDoc.status}</span>
                 </div>
               ))}
             </div>
@@ -778,8 +784,11 @@ export default function HospitalDashboard({ currentUser }) {
                   alert.status === "en_route" ||
                   alert.status === "hospital_admitted" ||
                   alert.status === "resolved";
-                const defaultBed = alert.severity === "Severe" ? "icu" : "general";
+                const defaultBed =
+                  alert.coordination?.reservedBedType ||
+                  (alert.severity === "Severe" || alert.severity === "Critical" ? "icu" : "general");
                 const bedChoice = bedChoiceByAlert[alert.id] || defaultBed;
+                const isRejectOpen = rejectingModalAlertId === alert.id;
 
                 return (
                   <div
@@ -795,13 +804,21 @@ export default function HospitalDashboard({ currentUser }) {
                         <span className={`status-pill ${alert.status}`}>
                           {alert.status.replace("_", " ").toUpperCase()}
                         </span>
+                        {alert.coordination?.hospitalStatus && (
+                          <span className="status-pill">
+                            {alert.coordination.hospitalStatus}
+                          </span>
+                        )}
                       </div>
                       <span className="sos-eta-chip">
                         <Clock size={13} /> ETA {alert.eta}
                       </span>
                     </div>
 
-                    <h4>{alert.incidentType}</h4>
+                    <h4>
+                      {alert.incidentType}
+                      {alert.reportId ? ` · ${alert.reportId}` : ""}
+                    </h4>
                     <p className="sos-desc">{alert.description}</p>
 
                     <div className="sos-meta-grid">
@@ -810,7 +827,18 @@ export default function HospitalDashboard({ currentUser }) {
                       </span>
                       <span>
                         <Droplets size={14} /> Blood Group: <strong>{alert.bloodGroup}</strong>
+                        {alert.allergies && alert.allergies !== "None reported"
+                          ? ` · Allergies: ${alert.allergies}`
+                          : ""}
                       </span>
+                      {(alert.medicalConditions || alert.currentMedications) && (
+                        <span>
+                          Medical Info:{" "}
+                          {[alert.medicalConditions, alert.currentMedications]
+                            .filter(Boolean)
+                            .join(" · ")}
+                        </span>
+                      )}
                       <span>
                         <Phone size={14} /> {alert.witnessName}
                         {alert.witnessPhone ? ` · ${alert.witnessPhone}` : ""}
@@ -848,7 +876,55 @@ export default function HospitalDashboard({ currentUser }) {
                           ? `Accepted (${alert.assignedHospital?.name || "Assigned"})`
                           : "Accept Patient"}
                       </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={!selectedHospital || rejectingId === alert.id || isAssigned}
+                        onClick={() => {
+                          setRejectingModalAlertId(isRejectOpen ? "" : alert.id);
+                          setRejectDraftByAlert((prev) => ({
+                            ...prev,
+                            [alert.id]: prev[alert.id] ?? "Hospital capacity or specialist unavailable"
+                          }));
+                        }}
+                      >
+                        {rejectingId === alert.id ? "Rejecting..." : "Reject Request"}
+                      </button>
                     </div>
+                    {isRejectOpen && !isAssigned && (
+                      <div
+                        className="hospital-reject-box"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <input
+                          type="text"
+                          value={rejectDraftByAlert[alert.id] || ""}
+                          onChange={(e) =>
+                            setRejectDraftByAlert((prev) => ({
+                              ...prev,
+                              [alert.id]: e.target.value
+                            }))
+                          }
+                          placeholder="Reason for rejection (min 3 characters)"
+                          aria-label={`Rejection reason for ${alert.reportId || alert.incidentType}`}
+                        />
+                        <button
+                          type="button"
+                          className="primary-button"
+                          disabled={rejectingId === alert.id}
+                          onClick={() => handleRejectPatient(alert)}
+                        >
+                          Confirm Reject
+                        </button>
+                        <button
+                          type="button"
+                          className="secondary-button"
+                          onClick={() => setRejectingModalAlertId("")}
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })}

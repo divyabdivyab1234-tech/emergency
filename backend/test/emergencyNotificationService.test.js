@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const mongoose = require("mongoose");
 const EmergencyNotification = require("../models/EmergencyNotification");
+const policeResponseService = require("../services/policeResponseService");
 const {
   acknowledgeNotification,
   dispatchEmergencyNotifications
@@ -78,6 +79,32 @@ const createNotificationStore = (t) => {
   return records;
 };
 
+const mockPoliceResponseService = (t, records) => {
+  const originals = {
+    createPoliceNotification: policeResponseService.createPoliceNotification,
+    markPoliceNotificationSent: policeResponseService.markPoliceNotificationSent,
+    recordPoliceDelivery: policeResponseService.recordPoliceDelivery
+  };
+  const lifecycleNotification = {
+    _id: new mongoose.Types.ObjectId(),
+    stationDiscoveryStatus: "Succeeded",
+    nearbyStations: [{ name: "Mock Station" }]
+  };
+  policeResponseService.createPoliceNotification = async () => lifecycleNotification;
+  policeResponseService.markPoliceNotificationSent = async () => {};
+  policeResponseService.recordPoliceDelivery = async () => {
+    const delivery = [...records.values()].find(
+      (notification) => notification.recipientType === "police"
+    );
+    delivery.status = "Sent";
+    delivery.deliveryConfirmedAt = new Date();
+    return { delivery, policeNotification: lifecycleNotification };
+  };
+  t.after(() => {
+    Object.assign(policeResponseService, originals);
+  });
+};
+
 const createIO = (events, shouldFailPolice = false) => ({
   to(room) {
     return {
@@ -96,7 +123,7 @@ const createIO = (events, shouldFailPolice = false) => ({
 
 test("hospital and police alerts emit concurrently and remain pending until dashboard receipt", async (t) => {
   const records = createNotificationStore(t);
-  const originalFetch = global.fetch;
+  mockPoliceResponseService(t, records);
   const emergency = {
     _id: new mongoose.Types.ObjectId(),
     reportId: "ER11223344556677889900AABBCCDDEEFF",
@@ -115,59 +142,29 @@ test("hospital and police alerts emit concurrently and remain pending until dash
       familyPhone: "555-0101"
     }
   };
-  let releaseFetch;
-  let signalFetchStarted;
-  const fetchStarted = new Promise((resolve) => {
-    signalFetchStarted = resolve;
-  });
-  global.fetch = async () => {
-    signalFetchStarted();
-    return new Promise((resolve) => {
-      releaseFetch = resolve;
-    });
-  };
-  t.after(() => {
-    global.fetch = originalFetch;
-  });
 
   const events = [];
-  const dispatch = dispatchEmergencyNotifications(emergency, createIO(events));
-  await fetchStarted;
-  await new Promise((resolve) => setImmediate(resolve));
+  await dispatchEmergencyNotifications(emergency, createIO(events));
 
-  const hospitalAlert = events.find(
-    (event) => event.event === "new_sos_alert" && event.room === "hospital_room"
-  );
   const policeAlert = events.find((event) => event.event === "police_emergency_alert");
-  assert.ok(hospitalAlert);
+  assert.equal(
+    events.some((event) => event.event === "new_sos_alert" && event.room === "hospital_room"),
+    false
+  );
   assert.ok(policeAlert);
-  assert.equal(hospitalAlert.payload.reportId, emergency.reportId);
   assert.equal(policeAlert.payload.reportId, emergency.reportId);
   assert.deepEqual(policeAlert.payload.location, emergency.location);
-  assert.equal(hospitalAlert.payload.victimProfile.familyPhone, undefined);
   assert.equal(policeAlert.payload.victimProfile, undefined);
   assert.equal(policeAlert.payload.witnessPhone, undefined);
-
-  releaseFetch({
-    ok: true,
-    json: async () => ({
-      elements: [{
-        type: "node",
-        id: 8801,
-        lat: emergency.location.lat,
-        lon: emergency.location.lng,
-        tags: { amenity: "police", name: "Mock Station" }
-      }]
-    })
-  });
-  await dispatch;
 
   const policeNotification = [...records.values()].find(
     (notification) => notification.recipientType === "police"
   );
   assert.equal(policeNotification.status, "Pending");
-  assert.equal(policeNotification.stationDiscoveryStatus, "Succeeded");
-  assert.equal(policeNotification.stations[0].name, "Mock Station");
+  assert.equal(policeNotification.stationDiscoveryStatus, "Pending");
+  const stationsUpdate = events.find((event) => event.event === "police_stations_updated");
+  assert.equal(stationsUpdate.payload.stations[0].name, "Mock Station");
+  assert.equal(stationsUpdate.payload.available, true);
 
   await acknowledgeNotification(policeNotification._id.toString(), {
     id: new mongoose.Types.ObjectId().toString(),
@@ -179,9 +176,40 @@ test("hospital and police alerts emit concurrently and remain pending until dash
   assert.equal(policeNotification.statusHistory.length, 1);
 });
 
+test("hospital SOS details are emitted only to the selected hospital room", async (t) => {
+  const records = createNotificationStore(t);
+  mockPoliceResponseService(t, records);
+  const hospitalId = new mongoose.Types.ObjectId();
+  const emergency = {
+    _id: new mongoose.Types.ObjectId(),
+    reportId: "ER11223344556677889900AABBCCDDEEFF",
+    incidentType: "Emergency SOS",
+    severity: "Critical",
+    severityAssessment: { severity: "Critical" },
+    status: "pending",
+    description: "Mocked emergency",
+    location: { address: "Test location", lat: 12.97881, lng: 77.59802 },
+    assignedHospital: hospitalId,
+    createdAt: new Date()
+  };
+  const events = [];
+
+  await dispatchEmergencyNotifications(emergency, createIO(events));
+
+  const hospitalAlert = events.find(
+    (event) => event.event === "new_sos_alert" && event.room === `hospital_${hospitalId}`
+  );
+  assert.ok(hospitalAlert);
+  assert.equal(hospitalAlert.payload.targetHospitalId, String(hospitalId));
+  assert.equal(
+    events.some((event) => event.event === "new_sos_alert" && event.room === "hospital_room"),
+    false
+  );
+});
+
 test("socket delivery exceptions mark the affected notification failed", async (t) => {
   const records = createNotificationStore(t);
-  const originalFetch = global.fetch;
+  mockPoliceResponseService(t, records);
   const originalConsoleError = console.error;
   const emergency = {
     _id: new mongoose.Types.ObjectId(),
@@ -193,13 +221,8 @@ test("socket delivery exceptions mark the affected notification failed", async (
     location: { address: "Failure test", lat: 13.12345, lng: 77.23456 },
     createdAt: new Date()
   };
-  global.fetch = async () => ({
-    ok: true,
-    json: async () => ({ elements: [] })
-  });
   console.error = () => {};
   t.after(() => {
-    global.fetch = originalFetch;
     console.error = originalConsoleError;
   });
 

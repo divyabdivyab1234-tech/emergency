@@ -4,6 +4,9 @@ const {
   assessEmergency,
   createEmergency,
   getNearbyPoliceStations,
+  getEmergencyCoordinationStatus,
+  getCitizenPoliceTracking,
+  requestEmergencyAmbulance,
   getEmergencies,
   getEmergencyById
 } = require("../controllers/emergencyController");
@@ -20,6 +23,20 @@ const sosLimiter = createRateLimiter({
 router.post("/assess", assessEmergency);
 router.get("/police-stations/nearby", getNearbyPoliceStations);
 router.get("/notification-status/:reportId", getPublicNotificationStatus);
+router.get("/coordination/:reportId", getEmergencyCoordinationStatus);
+router.get(
+  "/police-tracking/:reportId",
+  verifyToken,
+  requireRole("witness", "admin"),
+  getCitizenPoliceTracking
+);
+router.post(
+  "/:reportId/request-ambulance",
+  sosLimiter,
+  verifyToken,
+  requireRole("witness", "admin"),
+  requestEmergencyAmbulance
+);
 router.post("/", sosLimiter, createEmergency);
 router.get(
   "/",

@@ -3,13 +3,74 @@ const crypto = require("crypto");
 const mongoose = require("mongoose");
 const Emergency = require("../models/Emergency");
 const EmergencyAssignment = require("../models/EmergencyAssignment");
+const PoliceNotification = require("../models/PoliceNotification");
 const User = require("../models/User");
 const { getJwtSecret } = require("../middleware/authMiddleware");
 const { validateLatLng } = require("../utils/geospatial");
 const { analyzeEmergencyAssessment } = require("../services/severityAssessmentService");
 const { recordAuditLog } = require("../services/auditLogService");
 const { findNearbyPoliceStations } = require("../services/policeStationService");
+const {
+  sanitizeAmbulanceRequestForWitness
+} = require("../utils/sanitizeAmbulanceRequestForWitness");
 const notificationService = require("../services/emergencyNotificationService");
+const coordinationService = require("../services/coordinationService");
+const policeResponseService = require("../services/policeResponseService");
+const Hospital = require("../models/Hospital");
+
+const normalizePoliceStationSnapshot = (station) => {
+  if (!station) return null;
+  const source =
+    station.source ||
+    (station.osmId ? "openstreetmap" : "registered_database");
+  const id =
+    station.sourceId ||
+    station.stationId ||
+    station.osmId ||
+    station.id ||
+    null;
+  const latitude = Number(station.latitude);
+  const longitude = Number(station.longitude);
+  return {
+    id: id == null ? null : String(id),
+    name: station.name?.trim() || "Name unavailable",
+    address: station.address?.trim() || "Address information unavailable",
+    latitude:
+      Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
+        ? latitude
+        : null,
+    longitude:
+      Number.isFinite(longitude) && longitude >= -180 && longitude <= 180
+        ? longitude
+        : null,
+    distanceKm:
+      Number.isFinite(Number(station.distanceKm)) && Number(station.distanceKm) >= 0
+        ? Number(station.distanceKm)
+        : null,
+    source,
+    isDemoData: Boolean(station.isDemoData || source === "demo_simulation"),
+    contact: station.contact || {
+      phone: station.isVerifiedContact ? station.phone || null : null,
+      email: null,
+      website: null
+    }
+  };
+};
+
+const serializeRegisteredPoliceStation = (station) => {
+  if (!station) return null;
+  const normalized = normalizePoliceStationSnapshot({
+    ...station,
+    id: station._id,
+    latitude: station.location?.lat ?? station.location?.latitude,
+    longitude: station.location?.lng ?? station.location?.longitude,
+    source: station.isDemoData ? "demo_simulation" : "registered_database"
+  });
+  return {
+    ...normalized,
+    phone: station.isVerifiedContact ? station.phone || null : null
+  };
+};
 
 const extractOptionalUser = async (req) => {
   const authHeader = req.headers.authorization;
@@ -34,7 +95,14 @@ const extractOptionalUser = async (req) => {
   return user;
 };
 
-const startNotificationDispatch = (emergency, io) => {
+const startNotificationDispatch = async (emergency, io) => {
+  if (mongoose.connection.readyState === 1) {
+    try {
+      await coordinationService.startAutomaticHospitalAllocation(emergency, io);
+    } catch (error) {
+      console.error("Could not start automatic hospital allocation:", error);
+    }
+  }
   notificationService.dispatchEmergencyNotifications(emergency, io).catch((error) => {
     console.error("Could not start emergency notifications:", error);
   });
@@ -60,7 +128,7 @@ const ensureInitialAssignmentRecord = async (emergency) => {
           ]
         }
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: "after", setDefaultsOnInsert: true }
     );
   } catch (error) {
     console.error("Could not initialize emergency assignment record:", error.message);
@@ -290,12 +358,17 @@ exports.createEmergency = async (req, res) => {
       });
     }
 
-    startNotificationDispatch(emergency, req.io);
+    await startNotificationDispatch(emergency, req.io);
+    const refreshedEmergency =
+      mongoose.connection.readyState === 1
+        ? (await Emergency.findById(emergency._id)
+            .populate("assignedHospital", "name phone address city location icuBeds generalBeds facilities availability availabilityMode isDemoData status")) || emergency
+        : emergency;
 
     return res.status(201).json({
       success: true,
       message: "Emergency report saved. Application notifications are pending dashboard confirmation.",
-      emergency,
+      emergency: refreshedEmergency,
       reportId: emergency.reportId,
       assessment: severityAssessment
     });
@@ -491,6 +564,455 @@ exports.getEmergencyById = async (req, res) => {
       success: false,
       message: "Failed to fetch emergency.",
       error: error.message
+    });
+  }
+};
+
+// @desc    Capability-protected coordination progress snapshot for citizen dashboard
+// @route   GET /api/emergencies/coordination/:reportId
+exports.getEmergencyCoordinationStatus = async (req, res) => {
+  const { reportId } = req.params;
+  if (!/^ER[A-F0-9]{32}$/.test(reportId)) {
+    return res.status(400).json({
+      success: false,
+      message: "A valid emergency report ID is required."
+    });
+  }
+
+  try {
+    const emergency = await Emergency.findOne({ reportId })
+      .select(
+        "_id reportId incidentType severity description location status coordination assignedHospital assignedAmbulance createdAt updatedAt"
+      )
+      .populate(
+        "assignedHospital",
+        "name phone address city location icuBeds generalBeds facilities availability availabilityMode isDemoData status"
+      )
+      .populate(
+        "assignedAmbulance",
+        "vehicleNumber currentLocation status lastLocationUpdate isSimulated"
+      );
+
+    if (!emergency) {
+      return res.status(404).json({
+        success: false,
+        message: "Emergency report not found."
+      });
+    }
+
+    const EmergencyNotification = require("../models/EmergencyNotification");
+    const AmbulanceRequest = require("../models/ambulanceRequest");
+
+    const [assignment, notifications, rawPoliceNotif, ambulanceReq] = await Promise.all([
+      EmergencyAssignment.findOne({ emergencyId: emergency._id }).lean(),
+      EmergencyNotification.find({ emergencyId: emergency._id })
+        .select("recipientType status stationDiscoveryStatus alertStatus stations deliveryConfirmedAt acknowledgedAt statusUpdatedAt failureReason updatedAt")
+        .lean(),
+      PoliceNotification.findOne({ emergencyId: emergency._id })
+        .populate("policeStationId", "name address location phone isVerifiedContact")
+        .populate(
+          "assignedUnitId",
+          "unitId availability currentLatitude currentLongitude lastLocationUpdate isSimulated"
+        )
+        .lean(),
+      AmbulanceRequest.findOne({ emergencyId: emergency._id })
+        .sort({ createdAt: -1 })
+        .lean()
+    ]);
+
+    const policeNotif = rawPoliceNotif
+      ? await policeResponseService.retryPoliceStationDiscoveryIfNeeded(
+          rawPoliceNotif,
+          emergency,
+          req.io
+        )
+      : null;
+
+    const candidateHospitalIds = (assignment?.hospitalCandidates || [])
+      .map((c) => c.hospitalId)
+      .filter((id) => mongoose.Types.ObjectId.isValid(id));
+    const candidateHospitals = candidateHospitalIds.length
+      ? await Hospital.find({ _id: { $in: candidateHospitalIds } })
+          .select("name address city phone location icuBeds generalBeds facilities availability availabilityMode isDemoData status ambulanceAvailable traumaCenter emergencyDepartment")
+          .lean()
+      : [];
+    const candidateHospitalById = new Map(
+      candidateHospitals.map((h) => [String(h._id), h])
+    );
+    const enrichedHospitalCandidates = (assignment?.hospitalCandidates || []).map((cand) => {
+      const hDoc = candidateHospitalById.get(String(cand.hospitalId));
+      return {
+        ...cand,
+        hospital: hDoc
+          ? {
+              _id: hDoc._id,
+              name: hDoc.name,
+              address: hDoc.address || hDoc.location?.address || "",
+              city: hDoc.city || hDoc.location?.city || "",
+              phone: hDoc.phone || "",
+              location: hDoc.location || null,
+              icuBeds: hDoc.icuBeds || null,
+              generalBeds: hDoc.generalBeds || null,
+              facilities: {
+                ...(hDoc.facilities || {}),
+                emergency: Boolean(hDoc.emergencyDepartment || hDoc.facilities?.emergency || hDoc.availability?.emergency),
+                icu: Boolean(hDoc.facilities?.icu || (hDoc.icuBeds?.total ?? 0) > 0 || (hDoc.icuBeds?.available ?? 0) > 0),
+                traumaCare: Boolean(hDoc.traumaCenter || hDoc.facilities?.traumaCare),
+                ambulance: Boolean(hDoc.ambulanceAvailable)
+              },
+              availability: hDoc.availability || {},
+              availabilityMode: hDoc.availabilityMode || "unverified",
+              isDemoData: Boolean(hDoc.isDemoData || hDoc.availabilityMode === "demo"),
+              status: hDoc.status || ""
+            }
+          : null
+      };
+    });
+
+    const byType = new Map(notifications.map((n) => [n.recipientType, n]));
+    const hospitalNotif = byType.get("hospital");
+    const legacyPoliceNotif = byType.get("police");
+
+    const activeHospitalCandidate = (assignment?.hospitalCandidates || []).find(
+      (candidate) =>
+        ["Awaiting Acceptance", "Accepted"].includes(candidate.status) ||
+        String(candidate.hospitalId) === String(emergency.assignedHospital?._id || emergency.assignedHospital || "")
+    );
+    const selectedHospital = emergency.assignedHospital
+      ? {
+          _id: emergency.assignedHospital._id || emergency.assignedHospital,
+          name: emergency.assignedHospital.name || activeHospitalCandidate?.hospitalName || "",
+          address:
+            emergency.assignedHospital.address ||
+            emergency.assignedHospital.location?.address ||
+            "",
+          city: emergency.assignedHospital.city || "",
+          location: emergency.assignedHospital.location || null,
+          distanceKm:
+            activeHospitalCandidate?.distanceKm ??
+            emergency.coordination?.selectedHospitalDistanceKm ??
+            null,
+          facilities: emergency.assignedHospital.facilities || {},
+          availability: emergency.assignedHospital.availability || {},
+          availabilityMode: emergency.assignedHospital.availabilityMode || "unverified",
+          isDemoData: Boolean(
+            emergency.assignedHospital.isDemoData ||
+            emergency.assignedHospital.availabilityMode === "demo"
+          ),
+          icuBeds: emergency.assignedHospital.icuBeds || null,
+          generalBeds: emergency.assignedHospital.generalBeds || null,
+          status: emergency.assignedHospital.status || ""
+        }
+      : null;
+    const hospitalResponseStatus =
+      hospitalNotif?.alertStatus ||
+      (assignment?.hospitalStatus === "Accepted"
+        ? "Bed Confirmed"
+        : assignment?.hospitalStatus === "Awaiting Acceptance"
+          ? "Request Sent"
+          : assignment?.hospitalStatus === "Rejected"
+            ? "Rejected"
+            : assignment?.hospitalStatus === "Failed"
+              ? "Unavailable"
+              : "New");
+
+    return res.status(200).json({
+      success: true,
+      emergency,
+      selectedHospital,
+      hospitalSelection: activeHospitalCandidate
+        ? {
+            status: activeHospitalCandidate.status,
+            distanceKm: activeHospitalCandidate.distanceKm,
+            emergencyScore: activeHospitalCandidate.emergencyScore,
+            requestedBedType: activeHospitalCandidate.requestedBedType,
+            reason: activeHospitalCandidate.reason,
+            availabilityMode:
+              emergency.assignedHospital?.availabilityMode ||
+              "unverified"
+          }
+        : null,
+      hospitalResponse: {
+        status: hospitalResponseStatus,
+        confirmed: Boolean(emergency.coordination?.hospitalConfirmed),
+        bedReserved: Boolean(assignment?.bedReserved),
+        reservedBedType: assignment?.reservedBedType || "",
+        bedReservedAt: emergency.coordination?.bedReservedAt || null,
+        acceptedAt: emergency.coordination?.hospitalAcceptedAt || null,
+        rejectedReason: hospitalNotif?.failureReason || "",
+        updatedAt:
+          hospitalNotif?.statusUpdatedAt ||
+          hospitalNotif?.updatedAt ||
+          emergency.updatedAt
+      },
+      assignment: assignment
+        ? {
+            ...assignment,
+            hospitalCandidates: enrichedHospitalCandidates
+          }
+        : null,
+      ambulanceRequest: sanitizeAmbulanceRequestForWitness(ambulanceReq),
+      police: policeNotif
+        ? {
+            id: policeNotif._id,
+            notificationStatus: policeNotif.notificationStatus,
+            deliveryStatus: policeNotif.deliveryStatus,
+            stationDiscoveryStatus: policeNotif.stationDiscoveryStatus,
+            acknowledgedAt: policeNotif.acknowledgedAt,
+            acceptedAt: policeNotif.acceptedAt,
+            completedAt: policeNotif.completedAt,
+            rejectedReason: policeNotif.rejectedReason || "",
+            station: serializeRegisteredPoliceStation(policeNotif.policeStationId),
+            nearbyStations: (policeNotif.nearbyStations || [])
+              .map(normalizePoliceStationSnapshot)
+              .filter(Boolean),
+            assignedUnit: policeNotif.assignedUnitId
+              ? {
+                  unitId: policeNotif.assignedUnitId.unitId,
+                  availability: policeNotif.assignedUnitId.availability
+                }
+              : null,
+            unitLocation: policeNotif.lastLocation || null,
+            statusHistory: policeNotif.statusHistory || [],
+            updatedAt: policeNotif.updatedAt
+          }
+        : legacyPoliceNotif
+          ? {
+              notificationStatus:
+                legacyPoliceNotif.alertStatus === "Acknowledged"
+                  ? "ACKNOWLEDGED"
+                  : legacyPoliceNotif.alertStatus === "En Route"
+                    ? "RESPONDING"
+                    : legacyPoliceNotif.alertStatus === "On Scene"
+                      ? "ARRIVED"
+                      : legacyPoliceNotif.alertStatus === "Resolved"
+                        ? "COMPLETED"
+                        : legacyPoliceNotif.status === "Sent"
+                          ? "NOTIFICATION_SENT"
+                          : "ALERT_CREATED",
+              deliveryStatus: legacyPoliceNotif.status,
+              stationDiscoveryStatus: legacyPoliceNotif.stationDiscoveryStatus,
+              nearbyStations: (legacyPoliceNotif.stations || [])
+                .map(normalizePoliceStationSnapshot)
+                .filter(Boolean),
+              assignedUnit: null,
+              statusHistory: [],
+              updatedAt: legacyPoliceNotif.updatedAt
+            }
+          : null,
+      notifications: {
+        hospital: {
+          deliveryStatus: hospitalNotif?.status || "Pending",
+          confirmedAt: hospitalNotif?.deliveryConfirmedAt || null,
+          updatedAt: hospitalNotif?.updatedAt || null
+        },
+        police: {
+          deliveryStatus: policeNotif?.deliveryStatus || legacyPoliceNotif?.status || "Pending",
+          notificationStatus: policeNotif?.notificationStatus || "ALERT_CREATED",
+          stationDiscoveryStatus:
+            policeNotif?.stationDiscoveryStatus || legacyPoliceNotif?.stationDiscoveryStatus || "Pending",
+          updatedAt: policeNotif?.updatedAt || legacyPoliceNotif?.updatedAt || null
+        }
+      }
+    });
+  } catch (error) {
+    console.error("Failed to fetch emergency coordination status:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load emergency coordination status."
+    });
+  }
+};
+
+// @desc    Citizen-owned police tracking snapshot
+// @route   GET /api/emergencies/police-tracking/:reportId
+exports.getCitizenPoliceTracking = async (req, res) => {
+  const { reportId } = req.params;
+  if (!/^ER[A-F0-9]{32}$/.test(reportId)) {
+    return res.status(400).json({
+      success: false,
+      message: "A valid emergency report ID is required."
+    });
+  }
+
+  try {
+    const emergency = await Emergency.findOne({ reportId }).select(
+      "_id reportId reportedBy incidentType severity status location createdAt updatedAt"
+    );
+    if (!emergency) {
+      return res.status(404).json({
+        success: false,
+        message: "Emergency report not found."
+      });
+    }
+
+    if (
+      req.user.role === "witness" &&
+      emergency.reportedBy &&
+      String(emergency.reportedBy) !== String(req.user.id)
+    ) {
+      return res.status(404).json({
+        success: false,
+        message: "Police tracking is not available."
+      });
+    }
+
+    const PoliceNotification = require("../models/PoliceNotification");
+    let notification = await PoliceNotification.findOne({ emergencyId: emergency._id })
+      .populate("policeStationId", "name address location phone isVerifiedContact isDemoData")
+      .populate(
+        "assignedUnitId",
+        "unitId availability currentLatitude currentLongitude lastLocationUpdate isSimulated isDemoData"
+      )
+      .lean();
+    if (notification) {
+      notification = await policeResponseService.retryPoliceStationDiscoveryIfNeeded(
+        notification,
+        emergency,
+        req.io
+      );
+    }
+
+    if (!notification) {
+      return res.status(200).json({
+        success: true,
+        emergency,
+        police: {
+          notificationStatus: "ALERT_CREATED",
+          stationDiscoveryStatus: "Pending",
+          nearbyStations: [],
+          station: null,
+          assignedUnit: null,
+          unitLocation: null,
+          statusHistory: [],
+          updatedAt: emergency.updatedAt
+        },
+        policeTrackingUnavailable: false
+      });
+    }
+
+    const station = serializeRegisteredPoliceStation(notification.policeStationId);
+
+    const nearbyStations = (notification.nearbyStations || []).map((item) => ({
+      ...normalizePoliceStationSnapshot(item),
+      phone: item.isVerifiedContact ? item.phone || null : null
+    })).filter(Boolean);
+
+    const unitLocation =
+      notification.lastLocation?.latitude != null &&
+      notification.lastLocation?.longitude != null
+        ? {
+            latitude: notification.lastLocation.latitude,
+            longitude: notification.lastLocation.longitude,
+            updatedAt: notification.lastLocation.updatedAt,
+            isSimulated: notification.lastLocation.isSimulated
+          }
+        : null;
+
+    return res.status(200).json({
+      success: true,
+      emergency,
+      police: {
+        notificationStatus: notification.notificationStatus,
+        deliveryStatus: notification.deliveryStatus,
+        stationDiscoveryStatus: notification.stationDiscoveryStatus,
+        nearbyStations,
+        station,
+        assignedUnit: notification.assignedUnitId
+          ? {
+              unitId: notification.assignedUnitId.unitId,
+              availability: notification.assignedUnitId.availability,
+              isSimulated: Boolean(notification.assignedUnitId.isSimulated),
+              isDemoData: Boolean(notification.assignedUnitId.isDemoData)
+            }
+          : null,
+        unitLocation,
+        statusHistory: notification.statusHistory || [],
+        acknowledgedAt: notification.acknowledgedAt,
+        acceptedAt: notification.acceptedAt,
+        respondingAt: notification.respondingAt,
+        arrivedAt: notification.arrivedAt,
+        rejectedReason: notification.rejectedReason || "",
+        updatedAt: notification.updatedAt
+      },
+      policeTrackingUnavailable: false
+    });
+  } catch (error) {
+    console.error("Failed to load citizen police tracking:", error);
+    return res.status(500).json({
+      success: false,
+      message: "Failed to load police tracking."
+    });
+  }
+};
+
+// @desc    Bystander Action 2: Request ambulance for an active SOS emergency
+// @route   POST /api/emergencies/:reportId/request-ambulance
+exports.requestEmergencyAmbulance = async (req, res) => {
+  const { reportId } = req.params;
+  if (!/^ER[A-F0-9]{32}$/.test(reportId)) {
+    return res.status(400).json({
+      success: false,
+      message: "A valid emergency report ID is required."
+    });
+  }
+
+  try {
+    const user = await extractOptionalUser(req).catch(() => null);
+    const emergency = await Emergency.findOne({ reportId });
+    if (!emergency) {
+      return res.status(404).json({
+        success: false,
+        message: "Emergency report not found."
+      });
+    }
+
+    if (
+      user?.role === "witness" &&
+      emergency.reportedBy &&
+      String(emergency.reportedBy) !== String(user._id)
+    ) {
+      return res.status(403).json({
+        success: false,
+        message: "You are not authorized to request an ambulance for this emergency."
+      });
+    }
+    if (user?.role === "witness" && !emergency.reportedBy) {
+      emergency.reportedBy = user._id;
+      await emergency.save();
+    }
+
+    const result = await coordinationService.requestAndAssignAmbulance({
+      emergencyIdOrReportId: emergency._id,
+      user: user ? { id: user._id, role: user.role } : { id: null, role: "witness" },
+      io: req.io
+    });
+
+    const sanitizedRequest =
+      user?.role === "witness"
+        ? sanitizeAmbulanceRequestForWitness(result.request)
+        : result.request;
+
+    return res.status(result.duplicate ? 200 : 201).json({
+      success: true,
+      duplicate: Boolean(result.duplicate),
+      message: result.request
+        ? result.duplicate
+          ? "Retrieved your existing ambulance dispatch request."
+          : "Ambulance dispatch request sent. Waiting for an authorized unit to confirm."
+        : "No registered ambulances are currently available. Please retry shortly or call 112.",
+      emergency: result.emergency,
+      ambulance:
+        user?.role === "witness" && !sanitizedRequest?.vehicleNumber
+          ? null
+          : result.ambulance,
+      request: sanitizedRequest,
+      assignment: result.assignment
+    });
+  } catch (error) {
+    return res.status(error.status || 500).json({
+      success: false,
+      message: error.message || "Failed to request ambulance."
     });
   }
 };

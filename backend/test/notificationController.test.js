@@ -2,6 +2,7 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const Emergency = require("../models/Emergency");
 const EmergencyNotification = require("../models/EmergencyNotification");
+const PoliceNotification = require("../models/PoliceNotification");
 const { getPublicNotificationStatus } = require("../controllers/notificationController");
 
 const createResponse = () => ({
@@ -19,9 +20,11 @@ const createResponse = () => ({
 test("public status endpoint validates its capability ID and omits private fields", async (t) => {
   const originalEmergencyFind = Emergency.findOne;
   const originalNotificationFind = EmergencyNotification.find;
+  const originalPoliceNotificationFind = PoliceNotification.findOne;
   t.after(() => {
     Emergency.findOne = originalEmergencyFind;
     EmergencyNotification.find = originalNotificationFind;
+    PoliceNotification.findOne = originalPoliceNotificationFind;
   });
 
   const invalidResponse = createResponse();
@@ -46,6 +49,9 @@ test("public status endpoint validates its capability ID and omits private field
         alertStatus: "New"
       }
     ]
+  });
+  PoliceNotification.findOne = () => ({
+    select: async () => null
   });
 
   const response = createResponse();

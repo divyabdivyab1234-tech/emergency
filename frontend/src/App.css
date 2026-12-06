@@ -2902,6 +2902,98 @@ button:disabled {
   }
 }
 
+.emergency-tracking-section {
+  margin-top: 20px;
+}
+
+.emergency-tracking-section > h3 {
+  color: var(--primary-dark);
+  font-size: 14px;
+}
+
+.emergency-tracking-section > p {
+  margin: 6px 0 11px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.emergency-response-map {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.emergency-response-map .leaflet-container {
+  width: 100%;
+  height: 330px;
+}
+
+.emergency-map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 10px 12px;
+  color: #475569;
+  font-size: 10px;
+}
+
+.emergency-map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.emergency-map-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+.emergency-map-legend .incident {
+  background: #b42332;
+}
+
+.emergency-map-legend .ambulance {
+  background: #16a36a;
+}
+
+.emergency-map-legend .hospital {
+  background: #24558A;
+}
+
+.emergency-map-legend .station {
+  background: #7c3aed;
+}
+
+.emergency-map-legend .police {
+  background: #2457a7;
+}
+
+.emergency-assigned-hospital,
+.police-unit-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  margin-top: 14px;
+  padding: 12px;
+  border: 1px solid #d5e5f5;
+  border-radius: 9px;
+  background: #f5f9fe;
+  color: #34506f;
+  font-size: 11px;
+}
+
+.police-unit-status {
+  justify-content: space-between;
+  margin: 0 0 15px;
+}
+
+.police-unit-status strong {
+  color: var(--primary-dark);
+}
+
 /* =========================================================
    AUTHENTICATION PAGES (RESTORED POST-MERGE)
    ========================================================= */
@@ -3755,6 +3847,17 @@ button:disabled {
   font-size: 11px;
 }
 
+.hospital-demo-warning {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #e8ca85;
+  border-radius: 8px;
+  background: #fff8e7;
+  color: #805b13;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .police-status-editor {
   display: flex;
   align-items: center;
@@ -3822,5 +3925,1091 @@ button:disabled {
   .police-coordination-grid > div {
     align-items: flex-start;
     flex-direction: column;
+  }
+}
+
+.police-tracking-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.police-tracking-page {
+  max-width: 1120px;
+  margin: 0 auto;
+}
+
+.police-tracking-page .page-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 20px;
+}
+
+.police-tracking-page .eyebrow {
+  display: inline-block;
+  color: #24558A;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  margin-bottom: 4px;
+}
+
+.police-tracking-page .page-heading h1 {
+  color: #102F55;
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.police-tracking-page .page-heading p {
+  color: #64748b;
+  font-size: 13px;
+  margin-top: 4px;
+}
+
+.police-tracking-summary {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+  align-items: stretch;
+  margin: 18px 0;
+}
+
+.police-tracking-summary .police-info-card {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  min-height: 146px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  padding: 18px;
+  border: 1px solid #d5e1ef;
+  border-top: 3px solid #102F55;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 6px 18px rgba(16, 47, 85, 0.06);
+  transition: transform 180ms ease, box-shadow 180ms ease, border-color 180ms ease;
+}
+
+.police-tracking-summary .police-info-card:hover {
+  transform: translateY(-2px);
+  border-color: #24558A;
+  box-shadow: 0 10px 24px rgba(16, 47, 85, 0.11);
+}
+
+.police-info-card-header {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.police-info-card-header h3 {
+  margin: 0;
+  color: #102F55;
+  font-size: 12px;
+  font-weight: 750;
+  line-height: 1.25;
+}
+
+.police-info-icon {
+  width: 36px;
+  height: 36px;
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 36px;
+  border-radius: 10px;
+  background: #edf4fb;
+  color: #24558A;
+  border: 1px solid #d6e4f2;
+}
+
+.police-info-value {
+  width: 100%;
+  color: #102F55;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.police-card-sub {
+  color: #5c738f;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.police-report-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  letter-spacing: 0.2px;
+}
+
+.police-status-badge,
+.police-unit-availability {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  white-space: normal;
+}
+
+.police-status-badge {
+  background: #eaf1f8;
+  color: #24558A;
+  border: 1px solid #cddded;
+}
+
+.police-status-alert_created,
+.police-status-notification_sent,
+.police-status-acknowledged {
+  background: #eef4fa;
+  color: #24558A;
+  border-color: #cbdbea;
+}
+
+.police-status-accepted,
+.police-status-responding,
+.police-status-approaching {
+  background: #e3f0ff;
+  color: #174f8a;
+  border-color: #b9d5f3;
+}
+
+.police-status-arrived,
+.police-status-completed {
+  background: #e8f6ef;
+  color: #16704a;
+  border-color: #b7dec9;
+}
+
+.police-status-rejected,
+.police-status-cancelled {
+  background: #fff0f1;
+  color: #a32936;
+  border-color: #f1c4c8;
+}
+
+.police-location-address {
+  display: block;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.police-location-coordinates {
+  width: 100%;
+  color: #58708a;
+  font-size: 11px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.police-unit-availability {
+  background: #f1f5f9;
+  color: #364f6b;
+  border: 1px solid #dde6ef;
+}
+
+.police-no-unit {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.police-stages-card,
+.police-detail-panel {
+  background: #ffffff;
+  border: 1px solid #dce5f0;
+  border-radius: 16px;
+  padding: 20px;
+  box-shadow: 0 5px 18px rgba(16, 47, 85, 0.045);
+  margin-bottom: 18px;
+}
+
+.police-stages-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.police-stages-header h2,
+.police-detail-head h3 {
+  color: #102F55;
+  font-size: 16px;
+  font-weight: 750;
+}
+
+.police-internal-pill {
+  font-size: 11px;
+  font-weight: 700;
+  color: #24558A;
+  background: #eef4fc;
+  border: 1px solid #cddff3;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+
+.police-stages-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.police-stage-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 11px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafd;
+  color: #64748b;
+}
+
+.police-stage-item.done {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #16a36a;
+}
+
+.police-stage-item.failed {
+  border-color: #fecaca;
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.police-stage-item strong {
+  display: block;
+  color: #102F55;
+  font-size: 12px;
+  margin-bottom: 3px;
+}
+
+.police-stage-item span {
+  display: block;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.police-map-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e6edf5;
+  background: #f8fafd;
+}
+
+.police-map-header h3 {
+  color: #102F55;
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.police-map-header span {
+  color: #5c738f;
+  font-size: 11px;
+}
+
+.police-detail-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.police-stations-ul,
+.police-history-ul {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.police-stations-ul li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #e6edf5;
+  border-radius: 10px;
+  background: #f8fafd;
+}
+
+.police-stations-ul li strong {
+  display: block;
+  color: #102F55;
+  font-size: 13px;
+  margin-bottom: 3px;
+}
+
+.police-stations-ul li p {
+  color: #5c738f;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.police-phone {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #24558A;
+  font-size: 11px;
+  font-weight: 600;
+  margin-top: 4px;
+}
+
+.police-distance-badge {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: #eaf2fc;
+  color: #102F55;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.police-gps-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid #bbf7d0;
+  background: #f0fdf4;
+}
+
+.police-gps-box strong {
+  color: #102F55;
+  font-size: 14px;
+}
+
+.police-gps-box span {
+  color: #166534;
+  font-size: 12px;
+}
+
+.police-empty-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f8fafd;
+  border: 1px dashed #cbd5e1;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.police-history-ul li {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: #f8fafd;
+  border: 1px solid #edf2f7;
+  font-size: 12px;
+}
+
+.police-history-ul li strong {
+  color: #102F55;
+}
+
+.police-history-ul li span {
+  color: #64748b;
+}
+
+.police-disclaimer {
+  margin-top: 12px;
+  color: #5c738f;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.police-empty-text {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.police-tracking-auth-required {
+  max-width: 520px;
+  margin: 40px auto;
+  text-align: center;
+}
+
+.police-tracking-map-card {
+  margin-bottom: 18px;
+  border: 1px solid #dce5f0;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #fff;
+  box-shadow: 0 5px 18px rgba(16, 47, 85, 0.045);
+}
+
+.police-tracking-map {
+  height: 380px;
+  width: 100%;
+}
+
+.police-tracking-icon {
+  background: transparent;
+  border: none;
+}
+
+.police-live-marker,
+.police-station-marker,
+.accident-live-marker {
+  display: block;
+  width: 24px;
+  height: 24px;
+  border: 3px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 3px 10px rgba(15, 23, 42, 0.28);
+}
+
+.police-live-marker {
+  background: #2457a7;
+}
+
+.police-station-marker {
+  background: #7c3aed;
+}
+
+.accident-live-marker {
+  background: #b42332;
+}
+
+/* =========================================
+   SOS PROGRESS & SIMULATION UI ADDITIONS
+========================================= */
+
+.simulation-mode-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  margin-left: 8px;
+  border-radius: 999px;
+  background: #eaf2fc;
+  color: #24558A;
+  border: 1px solid #c7daf0;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.simulation-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+  margin-bottom: 16px;
+  border-radius: 10px;
+  background: #eef4fc;
+  border: 1px solid #c7daf0;
+  color: #102F55;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sim-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: #eef4fc;
+  color: #24558A;
+  border: 1px solid #c7daf0;
+  font-size: 10px;
+  font-weight: 700;
+  width: fit-content;
+}
+
+.mono-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  overflow-wrap: anywhere;
+}
+
+.sos-info-card,
+.sos-section-card {
+  background: #ffffff;
+  border: 1px solid #dce5f0;
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: 0 6px 20px rgba(16, 47, 85, 0.05);
+  margin-bottom: 18px;
+}
+
+.sos-info-header {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding-bottom: 16px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid #edf2f7;
+  flex-wrap: wrap;
+}
+
+.sos-info-header h2 {
+  color: #102F55;
+  font-size: 19px;
+  font-weight: 800;
+  margin-top: 2px;
+}
+
+.sos-status-pill {
+  margin-left: auto;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: #eaf2fc;
+  color: #24558A;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.sos-info-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sos-info-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 13px;
+  border-radius: 11px;
+  background: #f8fafd;
+  border: 1px solid #e6edf5;
+  min-width: 0;
+}
+
+.sos-info-item > span {
+  font-size: 10px;
+  font-weight: 800;
+  color: #5c738f;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.sos-info-item strong {
+  color: #102F55;
+  font-size: 13px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.sos-info-item small {
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.severity-text.critical,
+.severity-text.severe {
+  color: #b91c1c;
+}
+
+.severity-text.high {
+  color: #c2410c;
+}
+
+.sos-section-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.sos-section-head h2 {
+  color: #102F55;
+  font-size: 18px;
+  font-weight: 750;
+  margin-top: 2px;
+}
+
+.sos-count-badge {
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: #eef4fc;
+  color: #102F55;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.sos-progress-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sos-progress-card {
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafd;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.sos-progress-card.state-completed {
+  border-color: #bbf7d0;
+  background: #f2fbf6;
+}
+
+.sos-progress-card.state-processing {
+  border-color: #fed7aa;
+  background: #fffaf0;
+}
+
+.sos-progress-card.state-failed {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.sos-progress-card.state-unavailable {
+  border-color: #cbd5e1;
+  background: #f1f5f9;
+}
+
+.sos-progress-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+
+.sos-progress-card.state-completed .sos-progress-card-top > svg {
+  color: #16a36a;
+}
+
+.sos-progress-card.state-processing .sos-progress-card-top > svg {
+  color: #d97706;
+}
+
+.sos-progress-card.state-failed .sos-progress-card-top > svg {
+  color: #dc2626;
+}
+
+.sos-progress-card.state-unavailable .sos-progress-card-top > svg,
+.sos-progress-card.state-pending .sos-progress-card-top > svg {
+  color: #64748b;
+}
+
+.sos-progress-card h3 {
+  color: #102F55;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sos-progress-card p {
+  color: #5c738f;
+  font-size: 11px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.sos-step-badge {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.sos-step-badge.state-completed {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.sos-step-badge.state-processing {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.sos-step-badge.state-failed {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.sos-step-badge.state-unavailable,
+.sos-step-badge.state-pending {
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.sos-selected-hospital-panel {
+  border: 2px solid #24558A;
+  border-radius: 14px;
+  padding: 18px;
+  background: linear-gradient(145deg, #ffffff 0%, #f4f8fe 100%);
+}
+
+.sos-selected-hospital-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  margin-bottom: 14px;
+}
+
+.sos-hospital-avatar {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: #102F55;
+  color: #ffffff;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.sos-selected-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sos-selected-title-row h3 {
+  color: #102F55;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.sos-hospital-address {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #475569;
+  font-size: 12px;
+  margin: 4px 0;
+}
+
+.sos-distance-tag {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: #eaf2fc;
+  color: #24558A;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sos-hospital-metrics-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid #dce5f0;
+  margin-bottom: 12px;
+}
+
+.sos-hospital-metrics-row span {
+  display: block;
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin-bottom: 3px;
+}
+
+.sos-hospital-metrics-row strong {
+  color: #102F55;
+  font-size: 12px;
+}
+
+.sos-selection-reason {
+  color: #364f6b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.sos-hospital-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.sos-hospital-card {
+  background: #ffffff;
+  border: 1px solid #dce5f0;
+  border-radius: 14px;
+  padding: 16px;
+  box-shadow: 0 3px 12px rgba(16, 47, 85, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sos-hospital-card.is-selected {
+  border: 2px solid #24558A;
+  background: #f7fbff;
+}
+
+.sos-hospital-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.sos-hospital-card-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #102F55;
+}
+
+.sos-hospital-card-title h3 {
+  font-size: 15px;
+  font-weight: 750;
+  color: #102F55;
+}
+
+.sos-selection-badge {
+  flex-shrink: 0;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.sos-selection-badge.selected {
+  background: #102F55;
+  color: #ffffff;
+}
+
+.sos-selection-badge.eligible {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.sos-selection-badge.muted {
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.sos-hospital-card-addr {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: #5c738f;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.sos-hospital-card-stats {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  color: #24558A;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.sos-hospital-card-stats > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.sos-facility-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sos-facility-chips span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.sos-facility-chips .chip-on {
+  background: #eaf2fc;
+  color: #102F55;
+}
+
+.sos-facility-chips .chip-off {
+  background: #f1f5f9;
+  color: #64748b;
+}
+
+.sos-capacity-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #364f6b;
+  font-size: 11px;
+  font-weight: 600;
+  padding-top: 6px;
+  border-top: 1px solid #edf2f7;
+}
+
+.sos-unavailable-box,
+.sos-loading-box {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 15px;
+  border-radius: 12px;
+  background: #f8fafd;
+  border: 1px solid #dce5f0;
+  color: #475569;
+  font-size: 12px;
+}
+
+.sos-unavailable-box strong {
+  display: block;
+  color: #102F55;
+  margin-bottom: 3px;
+}
+
+.sos-ambulance-help {
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.5;
+  margin-bottom: 12px;
+}
+
+.sos-auth-prompt {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12px;
+}
+
+.sos-request-amb-btn {
+  background: #e63946;
+}
+
+.sos-request-amb-btn:hover:not(:disabled) {
+  background: #c82333;
+}
+
+.sos-map-caption {
+  color: #64748b;
+  font-size: 12px;
+  margin-bottom: 12px;
+}
+
+.sos-station-list {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+}
+
+.sos-station-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #e6edf5;
+  border-radius: 10px;
+  background: #f8fafd;
+}
+
+.sos-station-list li strong {
+  display: block;
+  color: #102F55;
+  font-size: 13px;
+  margin-bottom: 2px;
+}
+
+.sos-station-list li small {
+  display: block;
+  color: #5c738f;
+  font-size: 11px;
+}
+
+.hospital-reject-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #e6edf5;
+}
+
+.hospital-reject-box input {
+  flex: 1;
+  min-width: 180px;
+  padding: 9px 11px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 12px;
+}
+
+@media (max-width: 1050px) {
+  .police-tracking-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .police-stages-grid,
+  .sos-info-grid,
+  .sos-progress-cards-grid,
+  .sos-hospital-metrics-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .police-tracking-details,
+  .sos-hospital-cards-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .police-tracking-page .page-heading {
+    flex-direction: column;
+  }
+
+  .police-tracking-summary,
+  .police-stages-grid,
+  .sos-info-grid,
+  .sos-progress-cards-grid,
+  .sos-hospital-metrics-row {
+    grid-template-columns: 1fr;
+  }
+
+  .police-tracking-map {
+    height: 300px;
   }
 }

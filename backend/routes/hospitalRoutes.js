@@ -1,7 +1,13 @@
 const express = require("express");
 const Hospital = require("../models/Hospital");
+const User = require("../models/User");
 const { haversineDistanceKm, validateLatLng } = require("../utils/geospatial");
 const { queryOverpass } = require("../services/overpassService");
+const {
+  rankEligibleHospitals,
+  isHospitalAllowedForAutomaticAssignment
+} = require("../services/hospitalRankingService");
+const { isSimulationModeEnabled } = require("../utils/demoWorkflow");
 const { verifyToken, requireRole } = require("../middleware/authMiddleware");
 
 const router = express.Router();
@@ -11,7 +17,6 @@ const getHospitalFacilities = (hospital) => ({
     hospital.emergencyDepartment ||
     hospital.facilities?.emergency ||
     hospital.availability?.emergency ||
-    hospital.status === "Online" ||
     false,
   icu:
     hospital.facilities?.icu ||
@@ -40,7 +45,7 @@ const normalizeHospitalDoc = (hospital) => {
   const lat = document.location?.latitude ?? document.location?.lat;
   const lng = document.location?.longitude ?? document.location?.lng;
   const address = document.address || document.location?.address || "";
-  const city = document.city || document.location?.city || "Bengaluru";
+  const city = document.city || document.location?.city || "";
   const facilities = getHospitalFacilities(document);
   const icuAvailable = document.icuBeds?.available ?? document.availability?.icuBeds ?? 0;
   const generalAvailable = document.generalBeds?.available ?? document.availability?.traumaBeds ?? 0;
@@ -61,11 +66,11 @@ const normalizeHospitalDoc = (hospital) => {
       longitude: lng
     },
     icuBeds: {
-      total: document.icuBeds?.total ?? Math.max(icuAvailable, 20),
+      total: document.icuBeds?.total ?? icuAvailable,
       available: icuAvailable
     },
     generalBeds: {
-      total: document.generalBeds?.total ?? Math.max(generalAvailable, 60),
+      total: document.generalBeds?.total ?? generalAvailable,
       available: generalAvailable
     },
     facilities: {
@@ -75,10 +80,17 @@ const normalizeHospitalDoc = (hospital) => {
     availability: {
       emergency: facilities.emergency,
       icuBeds: icuAvailable,
-      ventilators: document.availability?.ventilators ?? (facilities.ventilator ? 4 : 0),
+      ventilators: document.availability?.ventilators ?? 0,
       traumaBeds: document.availability?.traumaBeds ?? generalAvailable
     },
-    isAvailable: document.status !== "Offline" && document.status !== "Full" && document.isAvailable !== false
+    isAvailable:
+      document.availabilityMode !== "unverified" &&
+      document.status !== "Offline" &&
+      document.status !== "Full" &&
+      document.isAvailable !== false,
+    isDemoData: Boolean(
+      document.isDemoData || document.availabilityMode === "demo"
+    )
   };
 };
 
@@ -96,8 +108,8 @@ const fetchOverpassHospitals = async (lat, lng, radius) => {
     `);out center tags;`;
 
   const elements = await queryOverpass(overpassQuery, {
-    baseTimeoutMs: 20000,
-    stepTimeoutMs: 10000,
+    baseTimeoutMs: 6000,
+    stepTimeoutMs: 2000,
     context: "hospital"
   });
   if (elements) {
@@ -240,7 +252,8 @@ router.get("/nearby", async (req, res) => {
   }
 
   const search = (req.query.q || "").trim().toLowerCase();
-  const cacheKey = `${lat.toFixed(6)},${lng.toFixed(6)},${radius},${search},${requestedLimit}`;
+  const simulationModeEnabled = isSimulationModeEnabled();
+  const cacheKey = `${lat.toFixed(6)},${lng.toFixed(6)},${radius},${search},${requestedLimit},${simulationModeEnabled}`;
   const cached = nearbySearchCache.get(cacheKey);
   if (cached && Date.now() - cached.createdAt < 5 * 60 * 1000) {
     return res.json(cached.response);
@@ -271,13 +284,31 @@ router.get("/nearby", async (req, res) => {
             haversineDistanceKm(lat, lng, hospitalLat, hospitalLng) * 10
           ) / 10;
         const facilities = getHospitalFacilities(document);
+        const ranked = rankEligibleHospitals(
+          {
+            location: { lat, lng },
+            severity: "Moderate",
+            severityAssessment: { recommendedFacilities: [] }
+          },
+          [document],
+          radius
+        )[0];
+        const automaticAssignmentEligible = Boolean(
+          ranked &&
+          isHospitalAllowedForAutomaticAssignment(
+            document,
+            simulationModeEnabled
+          )
+        );
         const emergencyScore =
-          (facilities.emergency ? 25 : 0) +
-          (facilities.traumaCare ? 30 : 0) +
-          (facilities.icu ? 20 : 0) +
-          (facilities.ambulance ? 15 : 0) +
-          (document.isAvailable !== false ? 10 : 0) -
-          Math.min(distanceKm * 0.5, 20);
+          ranked?.emergencyScore ||
+          Math.max(
+            0,
+            Math.round(
+              (facilities.emergency ? 25 : 0) -
+              Math.min(distanceKm * 0.5, 20)
+            )
+          );
 
         return {
           ...document,
@@ -286,11 +317,19 @@ router.get("/nearby", async (req, res) => {
           longitude: hospitalLng,
           distanceKm,
           emergencyScore: Math.max(0, Math.round(emergencyScore)),
-          emergencySuitable:
-            facilities.emergency &&
-            facilities.traumaCare &&
-            facilities.icu &&
-            document.isAvailable !== false,
+          emergencySuitable: automaticAssignmentEligible,
+          automaticAssignmentEligible,
+          selectionReason: ranked?.selectionReason || "",
+          automaticAssignmentReason: automaticAssignmentEligible
+            ? ""
+            : document.source === "openstreetmap"
+              ? "OpenStreetMap facilities are informational and cannot be automatically assigned."
+              : !isHospitalAllowedForAutomaticAssignment(
+                    document,
+                    simulationModeEnabled
+                  )
+                ? "Simulated hospital records are excluded outside Simulation Mode."
+                : "This hospital does not meet the current automatic selection criteria.",
           ...facilities
         };
       })
@@ -494,6 +533,7 @@ router.get("/nearby", async (req, res) => {
       radiusKm: radius,
       searchLocation: { latitude: lat, longitude: lng },
       osmAvailable,
+      simulationMode: simulationModeEnabled,
       mongoDbCount: hospitals.length,
       openStreetMapCount,
       hospitals: nearby
@@ -661,8 +701,23 @@ router.patch(
         }
       );
     }
+    if (req.user.role === "hospital") {
+      const user = await User.findById(req.user.id).select("assignedHospital");
+      if (String(user?.assignedHospital || "") !== String(hospital._id)) {
+        return res.status(403).json({
+          success: false,
+          message: "This account is not authorized to update this hospital."
+        });
+      }
+    }
 
     const incoming = req.body.availability || req.body || {};
+    if (incoming.status !== undefined && !["Online", "Full", "Offline"].includes(incoming.status)) {
+      return res.status(400).json({
+        success: false,
+        message: "Hospital status must be Online, Full, or Offline."
+      });
+    }
     if (incoming.emergency !== undefined) {
       hospital.availability.emergency = Boolean(incoming.emergency);
     }
@@ -674,6 +729,11 @@ router.patch(
     }
     if (incoming.traumaBeds !== undefined) {
       hospital.availability.traumaBeds = Math.max(0, Number(incoming.traumaBeds) || 0);
+    }
+    if (incoming.status !== undefined) hospital.status = incoming.status;
+    hospital.availabilityMode = "verified";
+    if (hospital.status === "Offline" && incoming.status === undefined) {
+      hospital.status = "Online";
     }
 
     await hospital.save();

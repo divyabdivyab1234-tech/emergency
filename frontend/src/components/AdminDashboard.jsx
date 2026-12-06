@@ -7,82 +7,23 @@ import {
   MapPin,
   RefreshCw,
   Flame,
-  Sparkles,
   Filter,
   Radio
 } from "lucide-react";
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:5000";
 
-const INITIAL_HEATMAP_POINTS = [
-  {
-    id: "e1",
-    lat: 12.9754,
-    lng: 77.6067,
-    weight: 3,
-    severity: "Severe",
-    incidentType: "Road Accident",
-    status: "en_route",
-    address: "MG Road Junction, Bengaluru",
-    createdAt: "2026-12-03T10:00:00.000Z"
-  },
-  {
-    id: "e2",
-    lat: 12.9719,
-    lng: 77.6412,
-    weight: 3,
-    severity: "Severe",
-    incidentType: "Cardiac Emergency",
-    status: "assigned",
-    address: "Indiranagar 100ft Road, Bengaluru",
-    createdAt: "2026-12-03T09:00:00.000Z"
-  },
-  {
-    id: "e3",
-    lat: 12.9172,
-    lng: 77.6228,
-    weight: 2,
-    severity: "Moderate",
-    incidentType: "Road Accident",
-    status: "pending",
-    address: "Silk Board Flyover, Bengaluru",
-    createdAt: "2026-12-03T08:00:00.000Z"
-  },
-  {
-    id: "e4",
-    lat: 12.9304,
-    lng: 77.5838,
-    weight: 2,
-    severity: "Moderate",
-    incidentType: "Fall / Fracture",
-    status: "resolved",
-    address: "Jayanagar 4th Block, Bengaluru",
-    createdAt: "2026-12-02T14:00:00.000Z"
-  },
-  {
-    id: "e5",
-    lat: 13.0358,
-    lng: 77.597,
-    weight: 3,
-    severity: "Severe",
-    incidentType: "Road Accident",
-    status: "resolved",
-    address: "Hebbal Outer Ring Road, Bengaluru",
-    createdAt: "2026-12-01T16:00:00.000Z"
-  }
-];
-
 export default function AdminDashboard() {
   const [stats, setStats] = useState({
-    totalEmergencies: 5,
-    activeEmergencies: 3,
-    activeAmbulances: 2,
-    hospitalsOnline: 5,
-    totalAvailableIcu: 56,
-    totalAvailableGeneral: 367
+    totalEmergencies: 0,
+    activeEmergencies: 0,
+    activeAmbulances: 0,
+    hospitalsOnline: 0,
+    totalAvailableIcu: 0,
+    totalAvailableGeneral: 0
   });
 
-  const [heatmapPoints, setHeatmapPoints] = useState(INITIAL_HEATMAP_POINTS);
+  const [heatmapPoints, setHeatmapPoints] = useState([]);
   const [selectedPoint, setSelectedPoint] = useState(null);
   const [filterSeverity, setFilterSeverity] = useState("all");
   const [loading, setLoading] = useState(false);
@@ -121,12 +62,12 @@ export default function AdminDashboard() {
       });
       if (heatRes.ok) {
         const heatData = await heatRes.json();
-        if (heatData.success && heatData.points.length > 0) {
-          setHeatmapPoints(heatData.points);
+        if (heatData.success) {
+          setHeatmapPoints(heatData.points || []);
         }
       }
     } catch (err) {
-      console.log("Using local offline admin metrics.", err.message);
+      setFeedbackMsg(`Unable to load live admin metrics: ${err.message}`);
     } finally {
       setLoading(false);
     }
@@ -166,33 +107,6 @@ export default function AdminDashboard() {
       socket.disconnect();
     };
   }, [fetchData]);
-
-
-  // Seed demo data for presentation
-  const handleSeedDemo = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/admin/seed`, {
-        method: "POST",
-        headers: getAuthHeaders()
-      });
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setFeedbackMsg("✅ Live presentation demo data initialized successfully!");
-        fetchData();
-      } else if (res.status === 401 || res.status === 403) {
-        setFeedbackMsg(data.message || "Admin login required to seed live demo data.");
-      } else {
-        setFeedbackMsg(data.message || "Demo seed completed (local mode).");
-      }
-    } catch {
-      setFeedbackMsg("Server offline. Using pre-loaded demo records.");
-    } finally {
-      setLoading(false);
-      setTimeout(() => setFeedbackMsg(""), 4000);
-    }
-  };
-
   // Update status of an emergency
   const handleUpdateStatus = async (id, newStatus) => {
     try {
@@ -207,11 +121,8 @@ export default function AdminDashboard() {
         const errData = await res.json().catch(() => ({}));
         setFeedbackMsg(errData.message || "Admin login required to update status.");
       }
-    } catch {
-      // Local fallback
-      setHeatmapPoints((prev) =>
-        prev.map((e) => (e._id === id || e.id === id ? { ...e, status: newStatus } : e))
-      );
+    } catch (error) {
+      setFeedbackMsg(error.message || "Could not update emergency status on the server.");
     }
   };
 
@@ -234,9 +145,6 @@ export default function AdminDashboard() {
           <p>Real-time citywide emergency dispatch, bed availability, and high-risk accident hotspots</p>
         </div>
         <div className="admin-header-actions">
-          <button className="admin-btn seed-btn" onClick={handleSeedDemo} disabled={loading}>
-            <Sparkles size={16} /> Seed Presentation Data
-          </button>
           <button className="admin-btn refresh-btn" onClick={fetchData} disabled={loading}>
             <RefreshCw size={16} className={loading ? "spin-icon" : ""} /> Refresh Live
           </button>

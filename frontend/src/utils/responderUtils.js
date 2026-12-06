@@ -3,18 +3,24 @@ import { io } from "socket.io-client";
 export const API_BASE_URL =
   import.meta.env.VITE_API_BASE_URL || "http://localhost:5000";
 
+export const getStoredAuthToken = () => {
+  const token = localStorage.getItem("smartrescue_token");
+  return typeof token === "string" && token.trim() ? token.trim() : null;
+};
+
 export const createResponderSocket = () => {
+  const token = getStoredAuthToken();
   return io(API_BASE_URL, {
     transports: ["websocket", "polling"],
     autoConnect: true,
     auth: {
-      token: localStorage.getItem("smartrescue_token")
+      token: token || null
     }
   });
 };
 
 export const responderFetch = async (path, options = {}) => {
-  const token = localStorage.getItem("smartrescue_token");
+  const token = getStoredAuthToken();
   const headers = {
     "Content-Type": "application/json",
     ...(options.headers || {})
@@ -39,10 +45,27 @@ export const responderFetch = async (path, options = {}) => {
 
 export const calculateDistanceKm = (lat1, lng1, lat2, lng2) => {
   if (
+    lat1 == null ||
+    lng1 == null ||
+    lat2 == null ||
+    lng2 == null ||
     !Number.isFinite(Number(lat1)) ||
     !Number.isFinite(Number(lng1)) ||
     !Number.isFinite(Number(lat2)) ||
     !Number.isFinite(Number(lng2))
+  ) {
+    return null;
+  }
+
+  if (
+    Number(lat1) < -90 ||
+    Number(lat1) > 90 ||
+    Number(lng1) < -180 ||
+    Number(lng1) > 180 ||
+    Number(lat2) < -90 ||
+    Number(lat2) > 90 ||
+    Number(lng2) < -180 ||
+    Number(lng2) > 180
   ) {
     return null;
   }
@@ -68,6 +91,7 @@ export const estimateEtaMinutes = (distanceKm, speedKmh = 38) => {
 };
 
 export const formatCoords = (location) => {
+  if (location?.lat == null || location?.lng == null) return "Coordinates unavailable";
   const lat = Number(location?.lat);
   const lng = Number(location?.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) return "Coordinates unavailable";
@@ -75,10 +99,16 @@ export const formatCoords = (location) => {
 };
 
 export const normalizeEmergencyAlert = (raw, referenceLocation = null) => {
-  const id = raw?._id || raw?.id || `sos_${Date.now()}`;
+  const id = raw?._id || raw?.id || "";
   const lat = Number(raw?.location?.lat);
   const lng = Number(raw?.location?.lng);
-  const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+  const hasCoords =
+    Number.isFinite(lat) &&
+    lat >= -90 &&
+    lat <= 90 &&
+    Number.isFinite(lng) &&
+    lng >= -180 &&
+    lng <= 180;
 
   let computedEta = raw?.eta || "";
   let distanceKm = null;
@@ -97,14 +127,17 @@ export const normalizeEmergencyAlert = (raw, referenceLocation = null) => {
 
   return {
     id: String(id),
+    reportId: raw?.reportId || "",
     incidentType: raw?.incidentType || "Emergency SOS",
     severity: raw?.severity || "Severe",
+    severityAssessment: raw?.severityAssessment || null,
+    coordination: raw?.coordination || null,
     status: raw?.status || "pending",
     description: raw?.description || "Immediate emergency assistance requested.",
     location: {
-      address: raw?.location?.address || (hasCoords ? `GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})` : "Bengaluru"),
-      lat: hasCoords ? lat : 12.9716,
-      lng: hasCoords ? lng : 77.5946
+      address: raw?.location?.address || (hasCoords ? `GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})` : "Location unavailable"),
+      lat: hasCoords ? lat : null,
+      lng: hasCoords ? lng : null
     },
     bloodGroup:
       raw?.victimProfile?.bloodGroup ||
@@ -115,11 +148,15 @@ export const normalizeEmergencyAlert = (raw, referenceLocation = null) => {
       raw?.victimProfile?.allergies ||
       raw?.victim?.allergies ||
       "None reported",
-    witnessName: raw?.witnessName || raw?.victim?.name || "Citizen / Witness",
+    medicalConditions:
+      raw?.victimProfile?.medicalConditions || "",
+    currentMedications:
+      raw?.victimProfile?.currentMedications || "",
+    witnessName: raw?.witnessName || raw?.victim?.name || "Name unavailable",
     witnessPhone: raw?.witnessPhone || raw?.victim?.phone || "",
     assignedHospital: raw?.assignedHospital || null,
     assignedAmbulance: raw?.assignedAmbulance || null,
-    eta: computedEta || "7 mins",
+    eta: computedEta || "ETA unavailable",
     distanceKm,
     timestamp: raw?.createdAt || raw?.timestamp || new Date().toISOString()
   };

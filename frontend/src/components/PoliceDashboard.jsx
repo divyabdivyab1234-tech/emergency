@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   Clock3,
@@ -12,11 +12,14 @@ import {
 import { createResponderSocket } from "../utils/responderUtils";
 import {
   acknowledgePoliceDelivery,
+  acknowledgePoliceAlert,
+  acceptPoliceAlert,
+  getAssignedPoliceUnit,
   getPoliceAlerts,
+  rejectPoliceAlert,
+  updatePoliceUnitLocation,
   updatePoliceAlertStatus
 } from "../services/policeService";
-
-const ALERT_STATUSES = ["Acknowledged", "En Route", "On Scene", "Resolved"];
 
 const formatDate = (value) => {
   if (!value) return "Time unavailable";
@@ -40,6 +43,10 @@ export default function PoliceDashboard({ currentUser }) {
   const [error, setError] = useState("");
   const [feedback, setFeedback] = useState("");
   const [updatingId, setUpdatingId] = useState("");
+  const [unit, setUnit] = useState(null);
+  const [gpsStatus, setGpsStatus] = useState("Not sharing");
+  const [rejectReasons, setRejectReasons] = useState({});
+  const watchIdRef = useRef(null);
 
   const loadAlerts = useCallback(async (showSpinner = false) => {
     if (showSpinner) setRefreshing(true);
@@ -48,6 +55,12 @@ export default function PoliceDashboard({ currentUser }) {
       const nextAlerts = data.alerts || [];
       setAlerts(nextAlerts);
       setError("");
+      try {
+        const unitData = await getAssignedPoliceUnit();
+        setUnit(unitData.unit || null);
+      } catch (unitError) {
+        setError(unitError.message || "Unable to load the assigned police unit.");
+      }
       return nextAlerts;
     } catch (requestError) {
       setError(requestError.message || "Unable to load police alerts.");
@@ -117,9 +130,73 @@ export default function PoliceDashboard({ currentUser }) {
     };
   }, [confirmPendingDeliveries, currentUser?.name, loadAlerts]);
 
+  useEffect(() => () => {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+    }
+  }, []);
+
+  const runAlertAction = async (alert, action, successMessage) => {
+    setUpdatingId(alert._id);
+    setFeedback("");
+    try {
+      await action();
+      setFeedback(successMessage);
+      await loadAlerts();
+    } catch (requestError) {
+      setFeedback(requestError.message || "Unable to update this police alert.");
+    } finally {
+      setUpdatingId("");
+    }
+  };
+
+  const startLiveGps = (alert) => {
+    if (unit?.isDemoData) {
+      setFeedback("Live browser GPS is disabled for Simulation Mode units.");
+      return;
+    }
+    if (!navigator.geolocation) {
+      setFeedback("This browser does not support live GPS.");
+      return;
+    }
+    if (!unit?._id || String(alert.assignedUnitId?._id || alert.assignedUnitId) !== String(unit._id)) {
+      setFeedback("Accept the alert with your assigned unit before sharing its GPS.");
+      return;
+    }
+    if (watchIdRef.current !== null) navigator.geolocation.clearWatch(watchIdRef.current);
+    setGpsStatus("Requesting location permission");
+    watchIdRef.current = navigator.geolocation.watchPosition(
+      async ({ coords }) => {
+        try {
+          const locationData = await updatePoliceUnitLocation(
+            unit._id,
+            coords.latitude,
+            coords.longitude
+          );
+          if (locationData.unit) setUnit(locationData.unit);
+          setGpsStatus(`Live GPS updated ${new Date().toLocaleTimeString()}`);
+        } catch (requestError) {
+          setGpsStatus(requestError.message || "GPS update failed");
+        }
+      },
+      (geoError) => setGpsStatus(`GPS unavailable: ${geoError.message}`),
+      { enableHighAccuracy: true, maximumAge: 3000, timeout: 10000 }
+    );
+    setGpsStatus("Live GPS sharing active");
+  };
+
+  const stopLiveGps = () => {
+    if (watchIdRef.current !== null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(watchIdRef.current);
+      watchIdRef.current = null;
+    }
+    setGpsStatus("Not sharing");
+  };
+
   const saveStatus = async (alert) => {
     const status = selectedStatuses[alert._id];
-    if (!status || status === alert.alertStatus) return;
+    const currentStatus = alert.notificationStatus || alert.alertStatus;
+    if (!status || status === currentStatus) return;
     setUpdatingId(alert._id);
     setFeedback("");
     try {
@@ -156,9 +233,23 @@ export default function PoliceDashboard({ currentUser }) {
         <ShieldAlert size={20} />
         <p>
           These are internal application alerts, not an official police dispatch. The system does
-          not contact a police station or emergency service.
+          not contact a police station or emergency service. Share unit GPS only after accepting an alert.
         </p>
       </div>
+      {unit && (
+        <div className="police-unit-status">
+          <strong>Assigned unit: {unit.unitId}</strong>
+          <span>{unit.stationId?.name || "Station unavailable"} · {unit.availability}</span>
+          {unit.isDemoData && <span className="police-station-warning">SIMULATION MODE — synthetic unit; not a real police unit or dispatch.</span>}
+          <span>GPS: {gpsStatus}</span>
+          {unit.currentLatitude != null && unit.currentLongitude != null && (
+            <span>
+              Last shared position: {Number(unit.currentLatitude).toFixed(5)}, {Number(unit.currentLongitude).toFixed(5)}
+            </span>
+          )}
+          {unit.isSimulated && <span className="police-station-warning">Current coordinates are Simulation Mode data.</span>}
+        </div>
+      )}
 
       {feedback && <div className="police-feedback" role="status">{feedback}</div>}
       {error && <div className="emergency-inline-error" role="alert">{error}</div>}
@@ -176,7 +267,8 @@ export default function PoliceDashboard({ currentUser }) {
             const emergency = alert.emergencyId || {};
             const location = emergency.location || {};
             const coordinates = getCoordinates(location);
-            const stations = alert.stations || [];
+            const stations = alert.nearbyStations || alert.stations || [];
+            const currentStatus = alert.notificationStatus || alert.alertStatus || "ALERT_CREATED";
             const selectedStatus = selectedStatuses[alert._id] || "";
             return (
               <article className="police-alert-card" key={alert._id}>
@@ -187,8 +279,8 @@ export default function PoliceDashboard({ currentUser }) {
                     </span>
                     <h2>Report {alert.reportId || emergency.reportId || "Unavailable"}</h2>
                   </div>
-                  <div className={`police-alert-status ${String(alert.alertStatus || "New").toLowerCase().replaceAll(" ", "-")}`}>
-                    {alert.alertStatus || "New"}
+                  <div className={`police-alert-status ${String(currentStatus).toLowerCase().replaceAll("_", "-").replaceAll(" ", "-")}`}>
+                    {currentStatus}
                   </div>
                 </header>
 
@@ -261,31 +353,104 @@ export default function PoliceDashboard({ currentUser }) {
                 )}
 
                 <div className="police-status-editor">
-                  <label htmlFor={`police-status-${alert._id}`}>Update alert status</label>
-                  <select
-                    id={`police-status-${alert._id}`}
-                    value={selectedStatus}
-                    onChange={(event) =>
-                      setSelectedStatuses((current) => ({
-                        ...current,
-                        [alert._id]: event.target.value
-                      }))
-                    }
-                  >
-                    <option value="">Select a status</option>
-                    {ALERT_STATUSES.map((status) => (
-                      <option key={status} value={status}>{status}</option>
-                    ))}
-                  </select>
-                  <button
-                    className="primary-button"
-                    type="button"
-                    onClick={() => saveStatus(alert)}
-                    disabled={!selectedStatus || updatingId === alert._id}
-                  >
-                    <CheckCircle2 size={16} />
-                    {updatingId === alert._id ? "Saving..." : "Save status"}
-                  </button>
+                  {["ALERT_CREATED", "NOTIFICATION_SENT"].includes(currentStatus) && (
+                    <button
+                      className="secondary-button"
+                      type="button"
+                      disabled={updatingId === alert._id}
+                      onClick={() => runAlertAction(
+                        alert,
+                        () => acknowledgePoliceAlert(alert._id),
+                        `Alert ${alert.reportId} acknowledged.`
+                      )}
+                    >
+                      Acknowledge
+                    </button>
+                  )}
+                  {["ALERT_CREATED", "NOTIFICATION_SENT", "ACKNOWLEDGED"].includes(currentStatus) && (
+                    <>
+                      <button
+                        className="primary-button"
+                        type="button"
+                        disabled={!unit || updatingId === alert._id}
+                        onClick={() => runAlertAction(
+                          alert,
+                          () => acceptPoliceAlert(alert._id),
+                          `Alert ${alert.reportId} accepted by your unit.`
+                        )}
+                      >
+                        Accept response
+                      </button>
+                      <input
+                        aria-label={`Rejection reason for ${alert.reportId}`}
+                        value={rejectReasons[alert._id] || ""}
+                        placeholder="Reason if unavailable"
+                        onChange={(event) => setRejectReasons((current) => ({
+                          ...current,
+                          [alert._id]: event.target.value
+                        }))}
+                      />
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        disabled={updatingId === alert._id || (rejectReasons[alert._id] || "").trim().length < 3}
+                        onClick={() => runAlertAction(
+                          alert,
+                          () => rejectPoliceAlert(alert._id, rejectReasons[alert._id]),
+                          `Alert ${alert.reportId} marked unavailable.`
+                        )}
+                      >
+                        Cannot respond
+                      </button>
+                    </>
+                  )}
+                  {unit && String(alert.assignedUnitId?._id || alert.assignedUnitId) === String(unit._id) &&
+                    ["ACCEPTED", "RESPONDING", "APPROACHING", "ARRIVED"].includes(currentStatus) && (
+                    <>
+                      <button
+                        className="secondary-button"
+                        type="button"
+                        onClick={() => startLiveGps(alert)}
+                        disabled={Boolean(unit.isDemoData)}
+                      >
+                        {unit.isDemoData ? "Live GPS disabled in Simulation Mode" : "Share live GPS"}
+                      </button>
+                      <button className="secondary-button" type="button" onClick={stopLiveGps}>
+                        Stop GPS
+                      </button>
+                      <label htmlFor={`police-status-${alert._id}`}>Response status</label>
+                      <select
+                        id={`police-status-${alert._id}`}
+                        value={selectedStatus}
+                        onChange={(event) => setSelectedStatuses((current) => ({
+                          ...current,
+                          [alert._id]: event.target.value
+                        }))}
+                      >
+                        <option value="">Select a status</option>
+                        {(currentStatus === "ARRIVED"
+                          ? ["COMPLETED"]
+                          : currentStatus === "APPROACHING"
+                            ? ["ARRIVED"]
+                            : currentStatus === "RESPONDING"
+                              ? ["APPROACHING", "ARRIVED"]
+                              : currentStatus === "ACCEPTED"
+                                ? ["RESPONDING", "ARRIVED"]
+                                : []).map((status) => (
+                          <option key={status} value={status}>{status}</option>
+                        ))}
+                      </select>
+                      <button
+                        className="primary-button"
+                        type="button"
+                        onClick={() => saveStatus(alert)}
+                        disabled={!selectedStatus || updatingId === alert._id}
+                      >
+                        <CheckCircle2 size={16} />
+                        {updatingId === alert._id ? "Saving..." : "Save status"}
+                      </button>
+                    </>
+                  )}
                 </div>
 
                 {alert.statusHistory?.length > 0 && (

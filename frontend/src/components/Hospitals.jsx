@@ -14,13 +14,13 @@ import {
   getHospitalById,
   getNearbyHospitals,
 } from "../services/hospitalService";
+import { getEmergencyCoordinationStatus } from "../services/emergencyService";
 
 function Hospitals({
   search,
   setSearch,
   accidentLocation,
   selectedEmergency,
-  onRequestAmbulance,
 }) {
   const [hospitals, setHospitals] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -33,6 +33,8 @@ function Hospitals({
   const [detailError, setDetailError] = useState("");
   const [osmAvailable, setOsmAvailable] = useState(true);
   const [hospitalCounts, setHospitalCounts] = useState(null);
+  const [coordination, setCoordination] = useState(null);
+  const [coordinationError, setCoordinationError] = useState("");
   const [visibleCount, setVisibleCount] = useState(15);
   const cacheRef = useRef(new Map());
   const inFlightRef = useRef(new Set());
@@ -107,6 +109,37 @@ function Hospitals({
     return () => window.clearTimeout(timeoutId);
   }, [search, location, radius, fetchHospitals]);
 
+  useEffect(() => {
+    const reportId = selectedEmergency?.reportId;
+    if (!selectedEmergency?.persisted || !reportId) {
+      setCoordination(null);
+      setCoordinationError("");
+      return undefined;
+    }
+
+    let active = true;
+    const refreshCoordination = async () => {
+      try {
+        const data = await getEmergencyCoordinationStatus(reportId);
+        if (active) {
+          setCoordination(data);
+          setCoordinationError("");
+        }
+      } catch (error) {
+        if (active) {
+          setCoordinationError(error.message || "Unable to load hospital selection status.");
+        }
+      }
+    };
+
+    refreshCoordination();
+    const timer = window.setInterval(refreshCoordination, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [selectedEmergency?.persisted, selectedEmergency?.reportId]);
+
   const handleSearch = (e) => {
     setVisibleCount(15);
     setSearch(e.target.value);
@@ -179,7 +212,6 @@ function Hospitals({
         hospital={selectedHospital}
         onClose={() => setSelectedHospital(null)}
         accidentLocation={location}
-        onRequestAmbulance={onRequestAmbulance}
       />
     );
   }
@@ -239,6 +271,35 @@ function Hospitals({
             Accident coordinates: {selectedEmergency.latitude.toFixed(6)},{" "}
             {selectedEmergency.longitude.toFixed(6)}
           </span>
+          {coordinationError && (
+            <span role="alert">Hospital selection status: {coordinationError}</span>
+          )}
+          {coordination?.selectedHospital ? (
+            <>
+              <span>
+                AI-selected hospital: <strong>{coordination.selectedHospital.name || "Name unavailable"}</strong>
+              </span>
+              <span>
+                Hospital response: {coordination.hospitalResponse?.status || "Pending"} ·
+                {" "}bed status: {coordination.hospitalResponse?.bedReserved ? "Confirmed" : "Not confirmed"}
+              </span>
+              {(coordination.selectedHospital.isDemoData ||
+                coordination.selectedHospital.availabilityMode === "demo") && (
+                <span>
+                  SIMULATION MODE — synthetic facility and bed data, not live availability.
+                </span>
+              )}
+            </>
+          ) : coordination?.assignment?.hospitalStatus === "Failed" ? (
+            <span role="status">
+              No eligible registered hospital is available for automatic assignment.
+              {hospitals.some((hospital) =>
+                hospital.isDemoData || hospital.availabilityMode === "demo"
+              ) && " Nearby simulation records are informational outside Simulation Mode."}
+            </span>
+          ) : selectedEmergency.persisted ? (
+            <span role="status">Automatic hospital selection is still in progress.</span>
+          ) : null}
         </div>
       )}
 
@@ -394,6 +455,10 @@ function Hospitals({
               <HospitalCard
                 key={hospital._id}
                 hospital={hospital}
+                isAutomaticallySelected={
+                  Boolean(coordination?.selectedHospital?._id) &&
+                  String(hospital._id) === String(coordination.selectedHospital._id)
+                }
                 onViewDetails={handleViewDetails}
               />
 

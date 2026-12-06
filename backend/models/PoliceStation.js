@@ -20,7 +20,7 @@ const policeStationSchema = new mongoose.Schema(
     city: {
       type: String,
       trim: true,
-      default: "Bengaluru"
+      default: ""
     },
     phone: {
       type: String,
@@ -34,6 +34,10 @@ const policeStationSchema = new mongoose.Schema(
       default: ""
     },
     isVerifiedContact: {
+      type: Boolean,
+      default: false
+    },
+    isDemoData: {
       type: Boolean,
       default: false
     },

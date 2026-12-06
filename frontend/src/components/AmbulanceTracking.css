@@ -2,30 +2,224 @@
    AMBULANCE TRACKING PAGE
 ========================================= */
 
-.page-section {
-  width: 100%;
+.ambulance-tracking-page {
+  max-width: 1120px;
+  margin: 0 auto;
 }
 
-.ambulance-mode-controls {
+.ambulance-tracking-page .page-heading {
   display: flex;
-  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.ambulance-tracking-page .eyebrow {
+  display: inline-block;
+  color: #24558A;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 1px;
+  margin-bottom: 4px;
+}
+
+.ambulance-tracking-page .page-heading h1 {
+  font-size: 28px;
+  font-weight: 800;
+  color: #102F55;
+  margin-bottom: 6px;
+}
+
+.ambulance-tracking-page .page-heading p {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.tracking-card {
+  background: #ffffff;
+  border: 1px solid #dce5f0;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 6px 20px rgba(16, 47, 85, 0.05);
+  margin-bottom: 18px;
+}
+
+.tracking-header {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid #e6edf5;
+}
+
+.tracking-header h2 {
+  color: #102F55;
+  font-size: 19px;
+  font-weight: 750;
+  margin-bottom: 4px;
+}
+
+.tracking-header p {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.ambulance-icon {
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: #eaf2fc;
+  color: #24558A;
+  flex-shrink: 0;
+}
+
+.amb-card-section-title {
+  display: flex;
+  align-items: center;
   gap: 10px;
-  margin: 20px 0 12px;
+  color: #102F55;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid #edf2f7;
+}
+
+.amb-card-section-title h2 {
+  font-size: 16px;
+  font-weight: 750;
+  color: #102F55;
+}
+
+.ambulance-details-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.amb-detail-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px;
+  border: 1px solid #e3ebf5;
+  border-radius: 12px;
+  background: #f8fafd;
+  min-width: 0;
+}
+
+.amb-detail-card > span {
+  font-size: 11px;
+  font-weight: 700;
+  color: #5a718c;
+  text-transform: uppercase;
+  letter-spacing: 0.4px;
+}
+
+.amb-detail-card strong {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: #102F55;
+  font-size: 14px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.amb-detail-card small {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: #64748b;
+  font-size: 11px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.amb-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 18px 20px;
+  border-radius: 14px;
+  margin-bottom: 18px;
+  border: 1px solid #dce5f0;
+}
+
+.amb-banner.confirmed {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #166534;
+}
+
+.amb-banner.pending {
+  background: #fffbeb;
+  border-color: #fde68a;
+  color: #92400e;
+}
+
+.amb-banner.unavailable {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+
+.amb-banner strong {
+  display: block;
+  font-size: 15px;
+  margin-bottom: 4px;
+}
+
+.amb-banner p {
+  font-size: 12px;
+  line-height: 1.5;
+  margin-top: 2px;
+}
+
+.amb-status-badge {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.amb-status-badge.confirmed {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.amb-status-badge.pending {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.amb-actions-row {
+  margin-top: 18px;
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
 }
 
 .tracking-device-status {
   display: flex;
+  align-items: center;
   gap: 14px;
   flex-wrap: wrap;
-  margin-bottom: 16px;
-  color: #64748b;
+  margin-bottom: 14px;
+  color: #516882;
   font-size: 12px;
 }
 
 .ambulance-leaflet-map {
   width: 100%;
-  height: 380px;
-  border: 1px solid #dfe6ee;
+  height: 390px;
+  border: 1px solid #dce5f0;
   border-radius: 12px;
   z-index: 1;
 }
@@ -39,475 +233,45 @@
 .accident-live-marker,
 .hospital-live-marker {
   display: block;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border: 3px solid #ffffff;
   border-radius: 50%;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.35);
 }
 
 .ambulance-live-marker {
-  background: #ef3340;
+  background: #16a36a;
 }
 
 .accident-live-marker {
-  background: #f97316;
+  background: #e63946;
 }
 
 .hospital-live-marker {
-  background: #164a82;
+  background: #24558A;
 }
 
-/* =========================================
-   PAGE HEADER
-========================================= */
-
-.page-heading {
-  margin-bottom: 24px;
+@media (max-width: 1024px) {
+  .ambulance-details-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.page-heading h1 {
-  font-size: 32px;
-  font-weight: 750;
-  color: #0f2f57;
-  margin-bottom: 6px;
-  letter-spacing: -0.5px;
-}
-
-.page-heading p {
-  color: #64748b;
-  font-size: 14px;
-}
-
-/* =========================================
-   REQUEST AMBULANCE CARD
-========================================= */
-
-.page-section > .content-card {
-  position: relative;
-  max-width: 850px;
-  background: #ffffff;
-  border: 1px solid #dfe6ee;
-  border-radius: 18px;
-  padding: 34px;
-  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.06);
-  overflow: hidden;
-}
-
-/* Red emergency accent */
-.page-section > .content-card::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 5px;
-  height: 100%;
-  background: #ef3340;
-}
-
-/* Ambulance icon */
-.card-icon {
-  width: 62px;
-  height: 62px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  border-radius: 14px;
-
-  background: #eaf2fc;
-  color: #164a82;
-
-  margin-bottom: 20px;
-}
-
-.page-section > .content-card h2 {
-  color: #102f55;
-  font-size: 23px;
-  font-weight: 750;
-  margin-bottom: 8px;
-}
-
-.page-section > .content-card p {
-  color: #64748b;
-  font-size: 13px;
-  line-height: 1.6;
-  margin-bottom: 22px;
-}
-
-/* Request button */
-.primary-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 9px;
-
-  background: #123b70;
-  color: #ffffff;
-
-  border: none;
-  border-radius: 9px;
-
-  padding: 13px 20px;
-
-  font-size: 13px;
-  font-weight: 700;
-
-  cursor: pointer;
-
-  transition:
-    transform 0.2s ease,
-    background 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.primary-button:hover {
-  background: #0b2850;
-  transform: translateY(-2px);
-  box-shadow: 0 7px 18px rgba(18, 59, 112, 0.22);
-}
-
-/* =========================================
-   SUCCESS MESSAGE
-========================================= */
-
-.success-message {
-  max-width: 1000px;
-
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-
-  padding: 17px 20px;
-
-  margin-bottom: 20px;
-
-  background: #ecfdf5;
-  border: 1px solid #bbf7d0;
-  border-radius: 12px;
-
-  color: #15803d;
-}
-
-.success-message svg {
-  flex-shrink: 0;
-  margin-top: 1px;
-}
-
-.success-message strong {
-  display: block;
-  font-size: 14px;
-  margin-bottom: 4px;
-}
-
-.success-message p {
-  color: #166534;
-  font-size: 11px;
-}
-
-/* =========================================
-   TRACKING CARD
-========================================= */
-
-.tracking-card {
-  max-width: 1000px;
-
-  background: #ffffff;
-
-  border: 1px solid #dfe6ee;
-  border-radius: 18px;
-
-  padding: 27px;
-
-  box-shadow: 0 6px 22px rgba(15, 23, 42, 0.05);
-
-  margin-bottom: 20px;
-}
-
-/* Header */
-.tracking-header {
-  display: flex;
-  align-items: center;
-  gap: 15px;
-
-  padding-bottom: 22px;
-  border-bottom: 1px solid #edf1f5;
-}
-
-.ambulance-icon {
-  width: 58px;
-  height: 58px;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  border-radius: 13px;
-
-  background: #eaf2fc;
-  color: #164a82;
-}
-
-.tracking-header h2 {
-  color: #102f55;
-  font-size: 19px;
-  font-weight: 750;
-  margin-bottom: 7px;
-}
-
-/* Status */
-.status-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-
-  padding: 6px 11px;
-
-  border-radius: 20px;
-
-  font-size: 10px;
-  font-weight: 750;
-}
-
-.status-pill.completed {
-  background: #ecfdf5;
-  color: #15803d;
-  border: 1px solid #bbf7d0;
-}
-
-.status-pill.completed::before {
-  content: "";
-  width: 7px;
-  height: 7px;
-
-  background: #22c55e;
-  border-radius: 50%;
-}
-
-/* =========================================
-   TRACKING STEPS
-========================================= */
-
-.tracking-status {
-  position: relative;
-
-  padding-top: 24px;
-}
-
-.tracking-step {
-  position: relative;
-
-  display: flex;
-  align-items: flex-start;
-  gap: 14px;
-
-  padding-bottom: 25px;
-}
-
-/* Connecting line */
-.tracking-step:not(:last-child)::after {
-  content: "";
-
-  position: absolute;
-
-  left: 16px;
-  top: 35px;
-
-  width: 2px;
-  height: calc(100% - 10px);
-
-  background: #dbe4ee;
-}
-
-.tracking-step.active:not(:last-child)::after {
-  background: #2e6aa3;
-}
-
-/* Step icon */
-.tracking-dot {
-  position: relative;
-  z-index: 2;
-
-  width: 34px;
-  height: 34px;
-
-  flex-shrink: 0;
-
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  border-radius: 50%;
-
-  background: #eaf2fc;
-  color: #164a82;
-
-  border: 2px solid #ffffff;
-
-  box-shadow: 0 0 0 1px #cbd8e6;
-}
-
-.tracking-step.active .tracking-dot {
-  background: #123b70;
-  color: #ffffff;
-  box-shadow: 0 0 0 1px #123b70;
-}
-
-.tracking-step strong {
-  display: block;
-
-  color: #172b4d;
-
-  font-size: 13px;
-
-  margin: 5px 0 4px;
-}
-
-.tracking-step p {
-  color: #64748b;
-  font-size: 11px;
-  line-height: 1.5;
-}
-
-/* =========================================
-   INFORMATION CARDS
-========================================= */
-
-.dashboard-grid {
-  display: grid;
-
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-
-  gap: 18px;
-
-  max-width: 1000px;
-}
-
-.dashboard-grid .content-card {
-  background: #ffffff;
-
-  border: 1px solid #dfe6ee;
-
-  border-radius: 15px;
-
-  padding: 22px;
-
-  box-shadow: 0 4px 16px rgba(15, 23, 42, 0.04);
-
-  transition: 0.2s ease;
-}
-
-.dashboard-grid .content-card:hover {
-  transform: translateY(-2px);
-
-  box-shadow: 0 7px 20px rgba(15, 23, 42, 0.08);
-}
-
-.dashboard-grid .content-card > svg {
-  color: #164a82;
-
-  margin-bottom: 13px;
-}
-
-.dashboard-grid .content-card h3 {
-  color: #172b4d;
-
-  font-size: 14px;
-
-  margin-bottom: 8px;
-}
-
-.dashboard-grid .content-card p {
-  color: #64748b;
-
-  font-size: 11px;
-
-  line-height: 1.5;
-
-  margin: 7px 0 16px;
-}
-
-.large-value {
-  display: block;
-
-  color: #123b70;
-
-  font-size: 25px;
-
-  font-weight: 750;
-
-  margin-top: 5px;
-}
-
-/* =========================================
-   OUTLINE BUTTON
-========================================= */
-
-.outline-button {
-  display: inline-flex;
-
-  align-items: center;
-  justify-content: center;
-
-  gap: 7px;
-
-  padding: 9px 13px;
-
-  background: #ffffff;
-
-  color: #164a82;
-
-  border: 1px solid #b9cbe0;
-
-  border-radius: 8px;
-
-  font-size: 11px;
-
-  font-weight: 700;
-
-  cursor: pointer;
-
-  transition: 0.2s ease;
-}
-
-.outline-button:hover {
-  background: #eaf2fc;
-
-  border-color: #164a82;
-}
-
-/* =========================================
-   RESPONSIVE
-========================================= */
-
-@media (max-width: 900px) {
-  .dashboard-grid {
+@media (max-width: 640px) {
+  .ambulance-tracking-page .page-heading {
+    flex-direction: column;
+  }
+
+  .ambulance-details-grid {
     grid-template-columns: 1fr;
   }
 
-  .page-section > .content-card,
-  .tracking-card,
-  .success-message {
-    max-width: 100%;
-  }
-}
-
-@media (max-width: 600px) {
-  .page-heading h1 {
-    font-size: 26px;
-  }
-
-  .page-section > .content-card,
   .tracking-card {
-    padding: 21px;
+    padding: 18px;
   }
 
-  .tracking-header {
-    align-items: flex-start;
-  }
-
-  .dashboard-grid {
-    gap: 13px;
+  .ambulance-leaflet-map {
+    height: 300px;
   }
 }

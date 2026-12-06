@@ -165,6 +165,11 @@ const emergencySchema = new mongoose.Schema(
       },
       bedReservedAt: { type: Date, default: null },
       hospitalAcceptedAt: { type: Date, default: null },
+      hospitalConfirmed: { type: Boolean, default: false },
+      selectionReason: { type: String, default: "" },
+      selectedHospitalDistanceKm: { type: Number, default: null },
+      ambulanceRequested: { type: Boolean, default: false },
+      ambulanceConfirmed: { type: Boolean, default: false },
       escalationReason: { type: String, default: "" },
       completedAt: { type: Date, default: null }
     },

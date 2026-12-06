@@ -1,6 +1,7 @@
 import React from "react";
 import {
   Activity,
+  Ambulance,
   MapPin,
   Phone,
   Star,
@@ -9,20 +10,18 @@ import {
   Siren,
   ArrowLeft,
   ExternalLink,
-  Ambulance,
 } from "lucide-react";
 
 function HospitalDetails({
   hospital,
   onClose,
   accidentLocation,
-  onRequestAmbulance,
 }) {
   if (!hospital) {
     return null;
   }
 
-  const displayAddress = hospital.address || hospital.location?.address || "Bengaluru";
+  const displayAddress = hospital.address || hospital.location?.address || "Address unavailable";
   const displayCity = hospital.city || hospital.location?.city || "";
 
   const openMaps = () => {
@@ -104,6 +103,11 @@ function HospitalDetails({
       {hospital.source === "openstreetmap" && (
         <div className="source-badge">
           OpenStreetMap discovery — real-time bed and availability data is not available
+        </div>
+      )}
+      {(hospital.isDemoData || hospital.availabilityMode === "demo") && (
+        <div className="source-badge">
+          SIMULATION MODE — synthetic facility and bed data, not live availability.
         </div>
       )}
 
@@ -406,23 +410,6 @@ function HospitalDetails({
 
       {/* Actions */}
       <div className="details-actions">
-
-        {onRequestAmbulance && (
-          <button
-            type="button"
-            className="primary-button"
-            onClick={() =>
-              onRequestAmbulance({
-                hospital,
-                accidentLocation,
-              })
-            }
-          >
-            <Ambulance size={18} />
-            Select Hospital
-          </button>
-        )}
-
         {hospital.phone && (
           <a
             href={`tel:${hospital.phone}`}

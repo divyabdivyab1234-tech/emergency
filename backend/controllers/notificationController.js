@@ -1,5 +1,7 @@
 const EmergencyNotification = require("../models/EmergencyNotification");
 const Emergency = require("../models/Emergency");
+const PoliceNotification = require("../models/PoliceNotification");
+const User = require("../models/User");
 const { acknowledgeNotification } = require("../services/emergencyNotificationService");
 
 const getPublicNotificationStatus = async (req, res) => {
@@ -20,10 +22,15 @@ const getPublicNotificationStatus = async (req, res) => {
       });
     }
 
-    const notifications = await EmergencyNotification.find({
-      emergencyId: emergency._id,
-      recipientType: { $in: ["hospital", "police"] }
-    }).select("recipientType status stationDiscoveryStatus alertStatus deliveryConfirmedAt updatedAt");
+    const [notifications, policeAlert] = await Promise.all([
+      EmergencyNotification.find({
+        emergencyId: emergency._id,
+        recipientType: { $in: ["hospital", "police"] }
+      }).select("recipientType status stationDiscoveryStatus alertStatus deliveryConfirmedAt updatedAt"),
+      PoliceNotification.findOne({ emergencyId: emergency._id }).select(
+        "notificationStatus deliveryStatus stationDiscoveryStatus acknowledgedAt acceptedAt completedAt lastLocation updatedAt"
+      )
+    ]);
     const byRecipient = new Map(
       notifications.map((notification) => [notification.recipientType, notification])
     );
@@ -40,9 +47,15 @@ const getPublicNotificationStatus = async (req, res) => {
           updatedAt: hospital?.updatedAt || null
         },
         police: {
-          deliveryStatus: police?.status || "Pending",
-          stationDiscoveryStatus: police?.stationDiscoveryStatus || "Pending",
-          updatedAt: police?.updatedAt || null
+          deliveryStatus: policeAlert?.deliveryStatus || police?.status || "Pending",
+          notificationStatus: policeAlert?.notificationStatus || "ALERT_CREATED",
+          stationDiscoveryStatus:
+            policeAlert?.stationDiscoveryStatus || police?.stationDiscoveryStatus || "Pending",
+          acknowledgedAt: policeAlert?.acknowledgedAt || null,
+          acceptedAt: policeAlert?.acceptedAt || null,
+          completedAt: policeAlert?.completedAt || null,
+          location: policeAlert?.lastLocation || null,
+          updatedAt: policeAlert?.updatedAt || police?.updatedAt || null
         }
       }
     });
@@ -82,10 +95,23 @@ const getNotifications = async (req, res) => {
   }
 
   try {
+    let emergencyIds;
+    if (req.user.role === "hospital") {
+      const hospitalStaff = await User.findById(req.user.id).select("assignedHospital");
+      if (!hospitalStaff?.assignedHospital) {
+        return res.status(403).json({
+          success: false,
+          message: "No hospital is assigned to this staff account."
+        });
+      }
+      emergencyIds = await Emergency.find({ assignedHospital: hospitalStaff.assignedHospital })
+        .distinct("_id");
+    }
     const medicalProjection =
       req.user.role === "hospital" ? "victimProfile witnessPhone witnessName" : "";
     const notifications = await EmergencyNotification.find({
-      recipientType: { $in: recipientTypes }
+      recipientType: { $in: recipientTypes },
+      ...(emergencyIds ? { emergencyId: { $in: emergencyIds } } : {})
     })
       .populate({
         path: "emergencyId",

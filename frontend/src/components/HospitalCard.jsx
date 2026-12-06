@@ -6,7 +6,7 @@ import {
   Star,
 } from "lucide-react";
 
-function HospitalCard({ hospital, onViewDetails }) {
+function HospitalCard({ hospital, isAutomaticallySelected = false, onViewDetails }) {
   const facilities = [];
 
   if (
@@ -42,7 +42,7 @@ function HospitalCard({ hospital, onViewDetails }) {
     facilities.push("Ventilator");
   }
 
-  const displayAddress = hospital.address || hospital.location?.address || "Bengaluru";
+  const displayAddress = hospital.address || hospital.location?.address || "Address unavailable";
   const displayCity = hospital.city || hospital.location?.city || "";
   const icuBedsCount = hospital.availability?.icuBeds ?? hospital.icuBeds?.available ?? 0;
   const ventilatorsCount = hospital.availability?.ventilators ?? 0;
@@ -64,13 +64,28 @@ function HospitalCard({ hospital, onViewDetails }) {
 
         {hospital.emergencySuitable && (
           <div className="recommendation-badge">
-            Recommended: emergency, trauma care, and ICU available
+            {isAutomaticallySelected
+              ? "AI selected for this emergency"
+              : "Eligible for automatic assignment"}
           </div>
         )}
+
+        {!hospital.automaticAssignmentEligible &&
+          hospital.automaticAssignmentReason &&
+          hospital.source !== "openstreetmap" && (
+            <div className="source-badge">
+              {hospital.automaticAssignmentReason}
+            </div>
+          )}
 
         {hospital.source === "openstreetmap" && (
           <div className="source-badge">
             OpenStreetMap discovery — live facility details unavailable
+          </div>
+        )}
+        {(hospital.isDemoData || hospital.availabilityMode === "demo") && (
+          <div className="source-badge">
+            SIMULATION MODE — synthetic facility data, not a live hospital or real-time bed count
           </div>
         )}
 

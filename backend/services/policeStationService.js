@@ -2,6 +2,7 @@ const mongoose = require("mongoose");
 const PoliceStation = require("../models/PoliceStation");
 const { haversineDistanceKm, isCoordinate } = require("../utils/geospatial");
 const { queryOverpass } = require("./overpassService");
+const { isSimulationModeEnabled } = require("../utils/demoWorkflow");
 
 const CACHE_TTL_MS = 5 * 60 * 1000;
 const MAX_CACHE_ENTRIES = 100;
@@ -15,14 +16,14 @@ const createOverpassQuery = (latitude, longitude, radiusKm) => {
     `${selector}["police"="station"](around:${radiusMeters},${latitude},${longitude});`
   ]);
 
-  return `[out:json][timeout:12];(${queries.join("")});out center tags;`;
+  return `[out:json][timeout:10];(${queries.join("")});out center tags;`;
 };
 
 const fetchOverpassElements = async (latitude, longitude, radiusKm) => {
   const query = createOverpassQuery(latitude, longitude, radiusKm);
   return queryOverpass(query, {
-    baseTimeoutMs: 15000,
-    stepTimeoutMs: 5000,
+    baseTimeoutMs: 6000,
+    stepTimeoutMs: 2000,
     context: "police"
   });
 };
@@ -105,7 +106,11 @@ const cacheResult = (key, result) => {
 const getRegisteredStations = async (latitude, longitude, radiusKm) => {
   if (mongoose.connection.readyState !== 1) return [];
   try {
-    const docs = await PoliceStation.find({ status: { $ne: "Offline" } }).lean();
+    const filter = { status: { $ne: "Offline" } };
+    if (!isSimulationModeEnabled()) {
+      filter.isDemoData = { $ne: true };
+    }
+    const docs = await PoliceStation.find(filter).lean();
     return docs
       .map((doc) => {
         const lat = Number(doc.location?.lat);
@@ -117,7 +122,7 @@ const getRegisteredStations = async (latitude, longitude, radiusKm) => {
         if (distanceKm > radiusKm) return null;
         return {
           id: `db/${doc._id}`,
-          name: doc.name,
+          name: doc.name || "Name unavailable",
           address: doc.address || "Address information unavailable",
           latitude: lat,
           longitude: lng,
@@ -127,7 +132,8 @@ const getRegisteredStations = async (latitude, longitude, radiusKm) => {
             email: doc.isVerifiedContact && doc.email ? doc.email : null,
             website: null
           },
-          source: "registered_database"
+          isDemoData: Boolean(doc.isDemoData),
+          source: doc.isDemoData ? "demo_simulation" : "registered_database"
         };
       })
       .filter(Boolean);
@@ -138,7 +144,8 @@ const getRegisteredStations = async (latitude, longitude, radiusKm) => {
 };
 
 const findNearbyPoliceStations = async (latitude, longitude, radiusKm = 10) => {
-  const cacheKey = `${latitude.toFixed(5)},${longitude.toFixed(5)},${radiusKm}`;
+  const simulationMode = isSimulationModeEnabled();
+  const cacheKey = `${latitude.toFixed(5)},${longitude.toFixed(5)},${radiusKm},${simulationMode}`;
   const cached = nearbySearchCache.get(cacheKey);
   if (cached && Date.now() - cached.createdAt < CACHE_TTL_MS) {
     return { ...cached.result, cached: true };

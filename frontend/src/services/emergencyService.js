@@ -186,6 +186,32 @@ export const getEmergencyNotificationStatus = async (reportId) => {
   return data;
 };
 
+export const getEmergencyCoordinationStatus = async (reportId) => {
+  const response = await fetch(
+    `${API_BASE_URL}/api/emergencies/coordination/${encodeURIComponent(reportId)}`
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || "Unable to load response coordination status.");
+  }
+  return data;
+};
+
+export const requestEmergencyAmbulance = async (reportId) => {
+  const token = localStorage.getItem("smartrescue_token");
+  const headers = { "Content-Type": "application/json" };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(
+    `${API_BASE_URL}/api/emergencies/${encodeURIComponent(reportId)}/request-ambulance`,
+    { method: "POST", headers }
+  );
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok || !data.success) {
+    throw new Error(data.message || "Unable to request an ambulance.");
+  }
+  return data;
+};
+
 export const assessEmergencySeverity = async (description, incidentType = "") => {
   const response = await fetch(`${API_BASE_URL}/api/emergencies/assess`, {
     method: "POST",
